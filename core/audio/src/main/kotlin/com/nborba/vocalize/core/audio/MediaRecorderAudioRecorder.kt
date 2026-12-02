@@ -8,6 +8,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaRecorder
 import android.os.Build
+import android.os.SystemClock
 import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
 import android.util.Log
@@ -236,10 +237,10 @@ internal class MediaRecorderAudioRecorder
             trackingJob?.cancel()
             trackingJob =
                 CoroutineScope(Dispatchers.Default).launch {
-                    var lastTime = System.currentTimeMillis()
+                    var lastTime = SystemClock.elapsedRealtime()
                     while (isActive) {
                         delay(SAMPLE_INTERVAL_MS.milliseconds)
-                        val now = System.currentTimeMillis()
+                        val now = SystemClock.elapsedRealtime()
                         val elapsed = now - lastTime
                         lastTime = now
 
