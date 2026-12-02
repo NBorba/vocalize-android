@@ -21,6 +21,7 @@ import com.nborba.vocalize.core.audio.domain.AudioRecorderState
 import com.nborba.vocalize.core.audio.domain.InterruptionReason
 import com.nborba.vocalize.core.common.util.BuildVersionProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -41,6 +42,7 @@ internal class MediaRecorderAudioRecorder
         private val recorderFactory: (Context) -> MediaRecorder,
         private val audioFocusRequestBuilder: (onFocusLost: () -> Unit) -> AudioFocusRequest,
         private val buildVersionProvider: BuildVersionProvider,
+        private val defaultDispatcher: CoroutineDispatcher = Dispatchers.Default,
     ) : AudioRecorder {
         @Inject
         constructor(
@@ -74,6 +76,7 @@ internal class MediaRecorderAudioRecorder
                     }.build()
             },
             buildVersionProvider = buildVersionProvider,
+            defaultDispatcher = Dispatchers.Default,
         )
 
         private val audioManager: AudioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -333,7 +336,7 @@ internal class MediaRecorderAudioRecorder
         private fun startTracking() {
             trackingJob?.cancel()
             trackingJob =
-                CoroutineScope(Dispatchers.Default).launch {
+                CoroutineScope(defaultDispatcher).launch {
                     val currentJob = coroutineContext[Job]
                     while (isActive) {
                         delay(SAMPLE_INTERVAL_MS.milliseconds)

@@ -23,6 +23,7 @@ import io.mockk.mockkStatic
 import io.mockk.slot
 import io.mockk.unmockkStatic
 import io.mockk.verify
+import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -32,6 +33,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.RegisterExtension
 import java.io.File
 import java.io.IOException
+import kotlin.time.Duration.Companion.milliseconds
 
 internal class MediaRecorderAudioRecorderTest {
     @JvmField
@@ -67,6 +69,7 @@ internal class MediaRecorderAudioRecorderTest {
                 recorderFactory = { mockMediaRecorder },
                 audioFocusRequestBuilder = { mockAudioFocusRequest },
                 buildVersionProvider = buildVersionProvider,
+                defaultDispatcher = mainCoroutinesDispatcher.testDispatcher,
             )
     }
 
@@ -184,15 +187,16 @@ internal class MediaRecorderAudioRecorderTest {
     }
 
     @Test
-    fun `when maxAmplitude throws exception during tracking, stops recording and transitions to UnknownError`() {
-        grantPermissionsAndFocus()
-        every { mockMediaRecorder.maxAmplitude } throws RuntimeException("Native amplitude read failed")
+    fun `when maxAmplitude throws exception during tracking, stops recording and transitions to UnknownError`() =
+        runTest {
+            grantPermissionsAndFocus()
+            every { mockMediaRecorder.maxAmplitude } throws RuntimeException("Native amplitude read failed")
 
-        recorder.start(outputFile)
-        Thread.sleep(150)
+            recorder.start(outputFile)
+            testScheduler.advanceTimeBy(150.milliseconds)
 
-        assertIdleState(InterruptionReason.UnknownError)
-    }
+            assertIdleState(InterruptionReason.UnknownError)
+        }
 
     @Test
     fun `when prepare throws exception during start, releases recorder resources and sets state to UnknownError`() {
