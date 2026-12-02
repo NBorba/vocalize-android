@@ -208,8 +208,10 @@ internal class MediaRecorderAudioRecorder
 
         override fun getMaxAmplitude(): Int =
             synchronized(stateLock) {
-                recorder?.maxAmplitude ?: 0
+                readMaxAmplitude()
             }
+
+        private fun readMaxAmplitude(): Int = recorder?.maxAmplitude ?: 0
 
         override fun close() {
             stop()
@@ -331,7 +333,15 @@ internal class MediaRecorderAudioRecorder
                         synchronized(stateLock) {
                             if (_state.value is AudioRecorderState.Recording && trackingJob === currentJob) {
                                 val currentDuration = SystemClock.elapsedRealtime() - baseTimeMs
-                                val rawAmplitude = getMaxAmplitude()
+                                val rawAmplitude =
+                                    try {
+                                        readMaxAmplitude()
+                                    } catch (ex: Exception) {
+                                        Log.e(TAG, "Failed to sample max amplitude", ex)
+                                        this@MediaRecorderAudioRecorder.stop(InterruptionReason.UnknownError)
+                                        return@launch
+                                    }
+
                                 val normalized = (rawAmplitude / MAX_AMPLITUDE_RANGE).coerceIn(0f, 1f)
 
                                 _durationMillis.value = currentDuration

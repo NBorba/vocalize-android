@@ -168,6 +168,17 @@ internal class MediaRecorderAudioRecorderTest {
     }
 
     @Test
+    fun `when maxAmplitude throws exception during tracking, stops recording and transitions to UnknownError`() {
+        grantPermissionsAndFocus()
+        every { mockMediaRecorder.maxAmplitude } throws RuntimeException("Native amplitude read failed")
+
+        recorder.start(outputFile)
+        Thread.sleep(150)
+
+        assertIdleState(InterruptionReason.UnknownError)
+    }
+
+    @Test
     fun `when prepare throws exception during start, releases recorder resources and sets state to UnknownError`() {
         grantPermissionsAndFocus()
         every { mockMediaRecorder.prepare() } throws java.io.IOException("Native prepare failed")
