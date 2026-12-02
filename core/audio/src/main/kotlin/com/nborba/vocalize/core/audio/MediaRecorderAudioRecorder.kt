@@ -160,14 +160,14 @@ internal class MediaRecorderAudioRecorder
                     // Triggered when storage max size limit is reached
                     setOnInfoListener { _, what, _ ->
                         if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED) {
-                            stop()
+                            this@MediaRecorderAudioRecorder.stop()
                             _state.value = AudioRecorderState.Idle(InterruptionReason.StorageFull)
                         }
                     }
 
                     // Triggered on hardware/encoder native errors
                     setOnErrorListener { _, _, _ ->
-                        stop()
+                        this@MediaRecorderAudioRecorder.stop()
                         _state.value = AudioRecorderState.Idle(InterruptionReason.UnknownError)
                     }
 
