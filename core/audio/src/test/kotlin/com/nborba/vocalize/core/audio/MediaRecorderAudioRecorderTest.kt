@@ -60,14 +60,14 @@ internal class MediaRecorderAudioRecorderTest {
     }
 
     @Test
-    fun `initial state is Idle with no interruption reason`() {
+    fun `initial state is Idle with zeroed duration and waveform`() {
         assertEquals(AudioRecorderState.Idle(), recorder.state.value)
         assertEquals(0L, recorder.durationMillis.value)
         assertTrue(recorder.audioWaveform.value.isEmpty())
     }
 
     @Test
-    fun `when RECORD_AUDIO permission is not granted, start sets state to Idle with UnknownError`() {
+    fun `when RECORD_AUDIO permission is denied, start sets state to Idle with UnknownError`() {
         every { ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) } returns
             PackageManager.PERMISSION_DENIED
 
@@ -110,52 +110,28 @@ internal class MediaRecorderAudioRecorderTest {
     }
 
     @Test
-    fun `when audio focus request is granted, recording starts successfully`() {
-        every { ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) } returns
-            PackageManager.PERMISSION_GRANTED
-        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns
-            AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-        every { parentFile.freeSpace } returns DEFAULT_FREE_SPACE_BYTES
+    fun `when permissions and focus are granted, start begins recording and sets max file size`() {
+        grantPermissionsAndFocus()
 
         recorder.start(outputFile)
 
         assertEquals(AudioRecorderState.Recording, recorder.state.value)
-    }
-
-    @Test
-    fun `when starting recording, setMaxFileSize is calculated based on available storage`() {
-        every { ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) } returns
-            PackageManager.PERMISSION_GRANTED
-        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns
-            AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-        every { parentFile.freeSpace } returns DEFAULT_FREE_SPACE_BYTES
-
-        recorder.start(outputFile)
-
-        // 100 MB free space - 50 MB = 50 MB
         verify { mockMediaRecorder.setMaxFileSize(MAX_SIZE_BYTES) }
     }
 
     @Test
     fun `when available storage is small, setMaxFileSize is coerced to MIN_FREE_BYTES`() {
-        every { ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) } returns
-            PackageManager.PERMISSION_GRANTED
-        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns
-            AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-        every { parentFile.freeSpace } returns 10_000_000L // 10 MB (> 5 MB min)
+        grantPermissionsAndFocus()
+        every { parentFile.freeSpace } returns 10_000_000L
 
         recorder.start(outputFile)
 
-        // 10 MB - 50 MB = -40 MB, coerced to MIN_FREE_BYTES (5 MB)
         verify { mockMediaRecorder.setMaxFileSize(MIN_FREE_BYTES) }
     }
 
     @Test
     fun `when max filesize info limit is reached during recording, stops recording and transitions to StorageFull`() {
-        every { ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) } returns
-            PackageManager.PERMISSION_GRANTED
-        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns
-            AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        grantPermissionsAndFocus()
 
         val infoListenerSlot = slot<MediaRecorder.OnInfoListener>()
         every { mockMediaRecorder.setOnInfoListener(capture(infoListenerSlot)) } returns Unit
@@ -177,10 +153,7 @@ internal class MediaRecorderAudioRecorderTest {
 
     @Test
     fun `when hardware error occurs during recording, stops recording and transitions to UnknownError`() {
-        every { ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) } returns
-            PackageManager.PERMISSION_GRANTED
-        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns
-            AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        grantPermissionsAndFocus()
 
         val errorListenerSlot = slot<MediaRecorder.OnErrorListener>()
         every { mockMediaRecorder.setOnErrorListener(capture(errorListenerSlot)) } returns Unit
@@ -198,10 +171,7 @@ internal class MediaRecorderAudioRecorderTest {
 
     @Test
     fun `when prepare throws exception during start, releases recorder resources and sets state to UnknownError`() {
-        every { ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) } returns
-            PackageManager.PERMISSION_GRANTED
-        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns
-            AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        grantPermissionsAndFocus()
         every { mockMediaRecorder.prepare() } throws java.io.IOException("Native prepare failed")
 
         recorder.start(outputFile)
@@ -214,83 +184,41 @@ internal class MediaRecorderAudioRecorderTest {
     }
 
     @Test
-    fun `when recorder is idle, pause leaves state as Idle`() {
+    fun `when idle, pause and resume maintain Idle state`() {
         recorder.pause()
+        assertEquals(AudioRecorderState.Idle(), recorder.state.value)
 
+        recorder.resume()
         assertEquals(AudioRecorderState.Idle(), recorder.state.value)
     }
 
     @Test
-    fun `when recorder is idle, resume leaves state as Idle`() {
-        recorder.resume()
-
-        assertEquals(AudioRecorderState.Idle(), recorder.state.value)
-    }
-
-    @Test
-    fun `when recording, pause transitions state to Paused`() {
-        every { ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) } returns
-            PackageManager.PERMISSION_GRANTED
-        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns
-            AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+    fun `pause and resume transition state correctly during active recording session`() {
+        grantPermissionsAndFocus()
 
         recorder.start(outputFile)
         assertEquals(AudioRecorderState.Recording, recorder.state.value)
 
-        recorder.pause()
-        assertEquals(AudioRecorderState.Paused(), recorder.state.value)
-    }
-
-    @Test
-    fun `when paused, resume transitions state to Recording`() {
-        every { ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) } returns
-            PackageManager.PERMISSION_GRANTED
-        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns
-            AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-
-        recorder.start(outputFile)
+        // Recording -> Paused
         recorder.pause()
         assertEquals(AudioRecorderState.Paused(), recorder.state.value)
 
+        // Redundant pause while Paused is ignored
+        recorder.pause()
+        assertEquals(AudioRecorderState.Paused(), recorder.state.value)
+
+        // Paused -> Recording
         recorder.resume()
         assertEquals(AudioRecorderState.Recording, recorder.state.value)
-    }
 
-    @Test
-    fun `when paused, pause leaves state as Paused`() {
-        every { ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) } returns
-            PackageManager.PERMISSION_GRANTED
-        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns
-            AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-
-        recorder.start(outputFile)
-        recorder.pause()
-        assertEquals(AudioRecorderState.Paused(), recorder.state.value)
-
-        recorder.pause()
-        assertEquals(AudioRecorderState.Paused(), recorder.state.value)
-    }
-
-    @Test
-    fun `when recording, resume leaves state as Recording`() {
-        every { ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) } returns
-            PackageManager.PERMISSION_GRANTED
-        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns
-            AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-
-        recorder.start(outputFile)
-        assertEquals(AudioRecorderState.Recording, recorder.state.value)
-
+        // Redundant resume while Recording is ignored
         recorder.resume()
         assertEquals(AudioRecorderState.Recording, recorder.state.value)
     }
 
     @Test
     fun `when start is called while active, stops previous session before starting new recording`() {
-        every { ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) } returns
-            PackageManager.PERMISSION_GRANTED
-        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns
-            AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        grantPermissionsAndFocus()
 
         recorder.start(outputFile)
         assertEquals(AudioRecorderState.Recording, recorder.state.value)
@@ -306,19 +234,22 @@ internal class MediaRecorderAudioRecorderTest {
     }
 
     @Test
-    fun `stop updates state to Idle and resets duration and waveform`() {
+    fun `stop and close reset recorder state, duration, and waveform`() {
         recorder.stop()
 
         assertEquals(AudioRecorderState.Idle(), recorder.state.value)
         assertEquals(0L, recorder.durationMillis.value)
         assertTrue(recorder.audioWaveform.value.isEmpty())
+
+        recorder.close()
+        assertEquals(AudioRecorderState.Idle(), recorder.state.value)
     }
 
-    @Test
-    fun `close calls stop and resets state`() {
-        recorder.close()
-
-        assertEquals(AudioRecorderState.Idle(), recorder.state.value)
+    private fun grantPermissionsAndFocus() {
+        every { ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) } returns
+            PackageManager.PERMISSION_GRANTED
+        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns
+            AudioManager.AUDIOFOCUS_REQUEST_GRANTED
     }
 
     private companion object {
