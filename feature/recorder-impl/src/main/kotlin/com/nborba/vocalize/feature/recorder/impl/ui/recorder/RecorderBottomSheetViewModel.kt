@@ -37,15 +37,15 @@ internal class RecorderBottomSheetViewModel
         private val _uiState = MutableStateFlow(RecorderUiState())
         val uiState: StateFlow<RecorderUiState> = _uiState.asStateFlow()
 
+        private var currentOutputFile: File? = null
+
         val effects = uiState.map { it.effect }
 
         init {
+            addCloseable(audioRecorder)
+
             observeAudioRecorderState()
             onMainButtonClick()
-        }
-
-        override fun onCleared() {
-            audioRecorder.close()
         }
 
         private fun observeAudioRecorderState() {
