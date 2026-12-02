@@ -276,6 +276,7 @@ internal class MediaRecorderAudioRecorder
             trackingJob?.cancel()
             trackingJob =
                 CoroutineScope(Dispatchers.Default).launch {
+                    val currentJob = coroutineContext[Job]
                     var lastTime = SystemClock.elapsedRealtime()
                     while (isActive) {
                         delay(SAMPLE_INTERVAL_MS.milliseconds)
@@ -286,7 +287,7 @@ internal class MediaRecorderAudioRecorder
                         // Synchronize with stop() teardown to ensure amplitude reads and StateFlow updates
                         // do not execute concurrently with MediaRecorder release or post-stop state resets.
                         synchronized(stateLock) {
-                            if (_state.value is AudioRecorderState.Recording) {
+                            if (_state.value is AudioRecorderState.Recording && trackingJob === currentJob) {
                                 val rawAmplitude = getMaxAmplitude()
                                 val normalized = (rawAmplitude / MAX_AMPLITUDE_RANGE).coerceIn(0f, 1f)
                                 _durationMillis.update { it + elapsed }
