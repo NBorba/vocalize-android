@@ -257,6 +257,55 @@ internal class MediaRecorderAudioRecorderTest {
     }
 
     @Test
+    fun `when paused, pause leaves state as Paused`() {
+        every { ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) } returns
+            PackageManager.PERMISSION_GRANTED
+        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns
+            AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+
+        recorder.start(outputFile)
+        recorder.pause()
+        assertEquals(AudioRecorderState.Paused(), recorder.state.value)
+
+        recorder.pause()
+        assertEquals(AudioRecorderState.Paused(), recorder.state.value)
+    }
+
+    @Test
+    fun `when recording, resume leaves state as Recording`() {
+        every { ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) } returns
+            PackageManager.PERMISSION_GRANTED
+        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns
+            AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+
+        recorder.start(outputFile)
+        assertEquals(AudioRecorderState.Recording, recorder.state.value)
+
+        recorder.resume()
+        assertEquals(AudioRecorderState.Recording, recorder.state.value)
+    }
+
+    @Test
+    fun `when start is called while active, stops previous session before starting new recording`() {
+        every { ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) } returns
+            PackageManager.PERMISSION_GRANTED
+        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns
+            AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+
+        recorder.start(outputFile)
+        assertEquals(AudioRecorderState.Recording, recorder.state.value)
+
+        val secondOutputFile: File = mockk(relaxed = true)
+        val secondParentFile: File = mockk(relaxed = true)
+        every { secondOutputFile.parentFile } returns secondParentFile
+        every { secondParentFile.freeSpace } returns DEFAULT_FREE_SPACE_BYTES
+
+        recorder.start(secondOutputFile)
+        assertEquals(AudioRecorderState.Recording, recorder.state.value)
+        verify(atLeast = 1) { mockMediaRecorder.reset() }
+    }
+
+    @Test
     fun `stop updates state to Idle and resets duration and waveform`() {
         recorder.stop()
 
