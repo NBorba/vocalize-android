@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -50,6 +51,7 @@ import com.nborba.vocalize.core.designsystem.theme.spacing
 import com.nborba.vocalize.core.designsystem.util.defaultPadding
 import com.nborba.vocalize.core.permission.host.PermissionPromptHost
 import com.nborba.vocalize.core.permission.host.rememberPermissionPromptHostState
+import com.nborba.vocalize.feature.recorder.impl.R
 import com.nborba.vocalize.feature.recorder.impl.ui.recorder.RecorderBottomSheetViewModel
 import com.nborba.vocalize.feature.recorder.impl.ui.recorder.model.RecorderEffect
 import com.nborba.vocalize.feature.recorder.impl.ui.recorder.model.RecorderState
@@ -194,6 +196,7 @@ internal fun RecorderContent(
                     VocalizeFilledIconButton(
                         icon = VocalizeIcons.Stop,
                         onClick = onStopButtonClick,
+                        contentDescription = stringResource(R.string.recorder_stop_button_content_description),
                         modifier =
                             Modifier
                                 .padding(end = MaterialTheme.spacing.small)
@@ -202,9 +205,17 @@ internal fun RecorderContent(
                 }
             }
 
+            val mainButtonContentDescription =
+                when (uiState.state) {
+                    RecorderState.Idle -> stringResource(R.string.recorder_start_button_content_description)
+                    RecorderState.Recording -> stringResource(R.string.recorder_pause_button_content_description)
+                    RecorderState.Paused -> stringResource(R.string.recorder_resume_button_content_description)
+                }
+
             VocalizeCircularButton(
                 icon = uiState.mainButtonIcon,
                 onClick = onMainButtonClick,
+                contentDescription = mainButtonContentDescription,
                 modifier = Modifier.testTag(RECORDER_MAIN_BUTTON_TEST_TAG),
             )
 

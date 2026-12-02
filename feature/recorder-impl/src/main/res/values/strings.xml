@@ -2,4 +2,8 @@
 <resources>
     <string name="recorder_title">Recorder</string>
     <string name="recorder_recording_saved">Recording has been saved</string>
+    <string name="recorder_stop_button_content_description">Stop recording</string>
+    <string name="recorder_start_button_content_description">Start recording</string>
+    <string name="recorder_pause_button_content_description">Pause recording</string>
+    <string name="recorder_resume_button_content_description">Resume recording</string>
 </resources>
