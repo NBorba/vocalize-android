@@ -352,6 +352,28 @@ internal class MediaRecorderAudioRecorderTest {
     }
 
     @Test
+    fun `when stale audio recording callback fires after session stopped, ignores it`() {
+        grantPermissionsAndFocus()
+
+        val callbackSlot = slot<AudioManager.AudioRecordingCallback>()
+        every { audioManager.registerAudioRecordingCallback(capture(callbackSlot), any()) } returns Unit
+
+        recorder.start(outputFile)
+        assertRecordingState()
+
+        val capturedCallback = callbackSlot.captured
+        recorder.stop()
+        assertIdleState(null)
+
+        val mockConfig: AudioRecordingConfiguration = mockk(relaxed = true)
+        every { mockConfig.isClientSilenced } returns true
+
+        capturedCallback.onRecordingConfigChanged(listOf(mockConfig))
+
+        assertIdleState(null)
+    }
+
+    @Test
     fun `stop and close reset recorder state, duration, release resources and abandon focus`() {
         grantPermissionsAndFocus()
         recorder.start(outputFile)

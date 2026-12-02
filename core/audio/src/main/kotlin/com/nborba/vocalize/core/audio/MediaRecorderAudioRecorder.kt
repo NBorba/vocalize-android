@@ -403,7 +403,11 @@ internal class MediaRecorderAudioRecorder
                                     if (state == TelephonyManager.CALL_STATE_RINGING ||
                                         state == TelephonyManager.CALL_STATE_OFFHOOK
                                     ) {
-                                        onCallStarted()
+                                        synchronized(stateLock) {
+                                            if (telephonyCallback === this) {
+                                                onCallStarted()
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -444,7 +448,11 @@ internal class MediaRecorderAudioRecorder
                                 super.onRecordingConfigChanged(configs)
                                 val isSilenced = configs.any { it.isClientSilenced }
                                 if (isSilenced) {
-                                    onSilenced()
+                                    synchronized(stateLock) {
+                                        if (audioRecordingCallback === this) {
+                                            onSilenced()
+                                        }
+                                    }
                                 }
                             }
                         }
