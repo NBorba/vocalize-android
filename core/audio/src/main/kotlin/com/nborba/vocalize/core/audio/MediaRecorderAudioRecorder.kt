@@ -31,10 +31,43 @@ import javax.inject.Inject
 import kotlin.time.Duration.Companion.milliseconds
 
 internal class MediaRecorderAudioRecorder
-    @Inject
-    constructor(
-        @ApplicationContext private val context: Context,
+    internal constructor(
+        private val context: Context,
+        private val recorderFactory: (Context) -> MediaRecorder,
+        private val audioFocusRequestBuilder: (onFocusLost: () -> Unit) -> AudioFocusRequest,
     ) : AudioRecorder {
+        @Inject
+        constructor(
+            @ApplicationContext context: Context,
+        ) : this(
+            context = context,
+            recorderFactory = { ctx ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    MediaRecorder(ctx)
+                } else {
+                    @Suppress("DEPRECATION")
+                    MediaRecorder()
+                }
+            },
+            audioFocusRequestBuilder = { onFocusLost ->
+                AudioFocusRequest
+                    .Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
+                    .setAudioAttributes(
+                        AudioAttributes
+                            .Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build(),
+                    ).setOnAudioFocusChangeListener { focusChange ->
+                        if ((focusChange == AudioManager.AUDIOFOCUS_LOSS) ||
+                            (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
+                        ) {
+                            onFocusLost()
+                        }
+                    }.build()
+            },
+        )
+
         private val audioManager: AudioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         private var audioFocusRequest: AudioFocusRequest? = null
 
@@ -52,34 +85,14 @@ internal class MediaRecorderAudioRecorder
         private var trackingJob: Job? = null
 
         private fun createRecorder(): MediaRecorder =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                MediaRecorder(context)
-            } else {
-                @Suppress("DEPRECATION")
-                MediaRecorder()
-            }.apply {
+            recorderFactory(context).apply {
                 setAudioSource(MediaRecorder.AudioSource.MIC)
                 setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
                 setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
             }
 
         private fun requestAudioFocus(onFocusLost: () -> Unit): Boolean {
-            val request =
-                AudioFocusRequest
-                    .Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
-                    .setAudioAttributes(
-                        AudioAttributes
-                            .Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .build(),
-                    ).setOnAudioFocusChangeListener { focusChange ->
-                        if ((focusChange == AudioManager.AUDIOFOCUS_LOSS) ||
-                            (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)
-                        ) {
-                            onFocusLost()
-                        }
-                    }.build()
+            val request = audioFocusRequestBuilder(onFocusLost)
             audioFocusRequest = request
 
             return audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
