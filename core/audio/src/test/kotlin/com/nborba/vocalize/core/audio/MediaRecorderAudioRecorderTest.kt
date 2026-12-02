@@ -6,6 +6,9 @@ import android.content.pm.PackageManager
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaRecorder
+import android.os.SystemClock
+import android.telecom.TelecomManager
+import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
 import com.nborba.vocalize.core.audio.domain.AudioRecorderState
 import com.nborba.vocalize.core.audio.domain.InterruptionReason
@@ -25,6 +28,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.extension.RegisterExtension
 import java.io.File
+import java.io.IOException
 
 internal class MediaRecorderAudioRecorderTest {
     @JvmField
@@ -96,13 +100,13 @@ internal class MediaRecorderAudioRecorderTest {
         every { ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) } returns
             PackageManager.PERMISSION_GRANTED
 
-        val mockTelecomManager: android.telecom.TelecomManager = mockk(relaxed = true)
+        val mockTelecomManager: TelecomManager = mockk(relaxed = true)
         every { context.getSystemService(Context.TELECOM_SERVICE) } returns mockTelecomManager
         every { mockTelecomManager.isInCall } returns true
 
-        val mockTelephonyManager: android.telephony.TelephonyManager = mockk(relaxed = true)
+        val mockTelephonyManager: TelephonyManager = mockk(relaxed = true)
         every { context.getSystemService(Context.TELEPHONY_SERVICE) } returns mockTelephonyManager
-        every { mockTelephonyManager.callState } returns android.telephony.TelephonyManager.CALL_STATE_OFFHOOK
+        every { mockTelephonyManager.callState } returns TelephonyManager.CALL_STATE_OFFHOOK
 
         recorder.start(outputFile)
 
@@ -182,7 +186,7 @@ internal class MediaRecorderAudioRecorderTest {
     @Test
     fun `when prepare throws exception during start, releases recorder resources and sets state to UnknownError`() {
         grantPermissionsAndFocus()
-        every { mockMediaRecorder.prepare() } throws java.io.IOException("Native prepare failed")
+        every { mockMediaRecorder.prepare() } throws IOException("Native prepare failed")
 
         recorder.start(outputFile)
 
@@ -223,11 +227,11 @@ internal class MediaRecorderAudioRecorderTest {
 
     @Test
     fun `duration is correctly calculated around pause and resume without drift`() {
-        mockkStatic(android.os.SystemClock::class)
+        mockkStatic(SystemClock::class)
         grantPermissionsAndFocus()
 
         var simulatedTime = 1000L
-        every { android.os.SystemClock.elapsedRealtime() } answers { simulatedTime }
+        every { SystemClock.elapsedRealtime() } answers { simulatedTime }
 
         // Start recording at t=1000
         recorder.start(outputFile)
@@ -290,13 +294,13 @@ internal class MediaRecorderAudioRecorderTest {
         every { ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) } returns
             PackageManager.PERMISSION_GRANTED
 
-        val mockTelecomManager: android.telecom.TelecomManager = mockk(relaxed = true)
+        val mockTelecomManager: TelecomManager = mockk(relaxed = true)
         every { context.getSystemService(Context.TELECOM_SERVICE) } returns mockTelecomManager
         every { mockTelecomManager.isInCall } returns true
 
-        val mockTelephonyManager: android.telephony.TelephonyManager = mockk(relaxed = true)
+        val mockTelephonyManager: TelephonyManager = mockk(relaxed = true)
         every { context.getSystemService(Context.TELEPHONY_SERVICE) } returns mockTelephonyManager
-        every { mockTelephonyManager.callState } returns android.telephony.TelephonyManager.CALL_STATE_OFFHOOK
+        every { mockTelephonyManager.callState } returns TelephonyManager.CALL_STATE_OFFHOOK
 
         recorder.resume()
         assertPausedState(InterruptionReason.IncomingCall)
