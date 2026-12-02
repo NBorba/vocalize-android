@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.AudioRecordingConfiguration
 import android.media.MediaRecorder
 import android.os.Build
 import android.os.SystemClock
@@ -18,6 +19,7 @@ import androidx.core.content.ContextCompat
 import com.nborba.vocalize.core.audio.domain.AudioRecorder
 import com.nborba.vocalize.core.audio.domain.AudioRecorderState
 import com.nborba.vocalize.core.audio.domain.InterruptionReason
+import com.nborba.vocalize.core.common.util.BuildVersionProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,14 +40,16 @@ internal class MediaRecorderAudioRecorder
         private val context: Context,
         private val recorderFactory: (Context) -> MediaRecorder,
         private val audioFocusRequestBuilder: (onFocusLost: () -> Unit) -> AudioFocusRequest,
+        private val buildVersionProvider: BuildVersionProvider,
     ) : AudioRecorder {
         @Inject
         constructor(
             @ApplicationContext context: Context,
+            buildVersionProvider: BuildVersionProvider,
         ) : this(
             context = context,
             recorderFactory = { ctx ->
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                if (buildVersionProvider.isAtLeast(Build.VERSION_CODES.S)) {
                     MediaRecorder(ctx)
                 } else {
                     @Suppress("DEPRECATION")
@@ -69,12 +73,14 @@ internal class MediaRecorderAudioRecorder
                         }
                     }.build()
             },
+            buildVersionProvider = buildVersionProvider,
         )
 
         private val audioManager: AudioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         private var audioFocusRequest: AudioFocusRequest? = null
         private var recorder: MediaRecorder? = null
         private var telephonyCallback: TelephonyCallback? = null
+        private var audioRecordingCallback: AudioManager.AudioRecordingCallback? = null
 
         // Mutual exclusion lock ensuring background amplitude/duration sampling in startTracking()
         // and session teardown in stop() do not race or access a released MediaRecorder instance.
@@ -125,6 +131,7 @@ internal class MediaRecorderAudioRecorder
             }
 
             registerCallStateListener { pause(InterruptionReason.IncomingCall) }
+            registerAudioRecordingCallback { pause(InterruptionReason.MicrophoneSilenced) }
 
             val maxSizeBytes = (availableBytes - MAX_SIZE_BYTES).coerceAtLeast(MIN_FREE_BYTES)
 
@@ -197,6 +204,7 @@ internal class MediaRecorderAudioRecorder
             synchronized(stateLock) {
                 stopTracking()
                 unregisterCallStateListener()
+                unregisterAudioRecordingCallback()
                 releaseAudioFocus()
 
                 val success = releaseRecorder()
@@ -367,7 +375,7 @@ internal class MediaRecorderAudioRecorder
         private val isCallActive: Boolean
             get() =
                 hasPermission(Manifest.permission.READ_PHONE_STATE) &&
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    if (buildVersionProvider.isAtLeast(Build.VERSION_CODES.S)) {
                         val telecomManager = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
                         @Suppress("MissingPermission")
                         telecomManager?.isInCall == true
@@ -382,7 +390,7 @@ internal class MediaRecorderAudioRecorder
                     }
 
         private fun registerCallStateListener(onCallStarted: () -> Unit) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (buildVersionProvider.isAtLeast(Build.VERSION_CODES.S)) {
                 if (hasPermission(Manifest.permission.READ_PHONE_STATE)) {
                     try {
                         val telephonyManager = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
@@ -411,7 +419,7 @@ internal class MediaRecorderAudioRecorder
         }
 
         private fun unregisterCallStateListener() {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (buildVersionProvider.isAtLeast(Build.VERSION_CODES.S)) {
                 telephonyCallback?.let { callback ->
                     try {
                         val telephonyManager = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
@@ -421,6 +429,40 @@ internal class MediaRecorderAudioRecorder
                     }
                 }
                 telephonyCallback = null
+            }
+        }
+
+        private fun registerAudioRecordingCallback(onSilenced: () -> Unit) {
+            if (buildVersionProvider.isAtLeast(Build.VERSION_CODES.Q)) {
+                try {
+                    val callback =
+                        object : AudioManager.AudioRecordingCallback() {
+                            override fun onRecordingConfigChanged(configs: List<AudioRecordingConfiguration>) {
+                                super.onRecordingConfigChanged(configs)
+                                val isSilenced = configs.any { it.isClientSilenced }
+                                if (isSilenced) {
+                                    onSilenced()
+                                }
+                            }
+                        }
+                    audioRecordingCallback = callback
+                    audioManager.registerAudioRecordingCallback(callback, null)
+                } catch (e: Throwable) {
+                    Log.w(TAG, "Failed to register audio recording callback", e)
+                }
+            }
+        }
+
+        private fun unregisterAudioRecordingCallback() {
+            if (buildVersionProvider.isAtLeast(Build.VERSION_CODES.Q)) {
+                audioRecordingCallback?.let { callback ->
+                    try {
+                        audioManager.unregisterAudioRecordingCallback(callback)
+                    } catch (e: Throwable) {
+                        Log.w(TAG, "Failed to unregister audio recording callback", e)
+                    }
+                }
+                audioRecordingCallback = null
             }
         }
 

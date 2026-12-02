@@ -260,6 +260,19 @@ internal class RecorderBottomSheetViewModelTest {
     }
 
     @Test
+    fun `when microphone silenced interruption occurs, pauses recording`() {
+        viewModel = viewModel()
+
+        audioRecorderStateFlow.value = AudioRecorderState.Paused(InterruptionReason.MicrophoneSilenced)
+
+        assertEquals(RecorderState.Paused, viewModel.uiState.value.state)
+        assertEquals(
+            RecorderEffect.ShowToast("Recording paused: Microphone silenced"),
+            viewModel.uiState.value.effect,
+        )
+    }
+
+    @Test
     fun `when storage full occurs while recording, emits recording stopped message`() {
         viewModel = viewModel()
 

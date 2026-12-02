@@ -5,13 +5,16 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.AudioRecordingConfiguration
 import android.media.MediaRecorder
+import android.os.Build
 import android.os.SystemClock
 import android.telecom.TelecomManager
 import android.telephony.TelephonyManager
 import androidx.core.content.ContextCompat
 import com.nborba.vocalize.core.audio.domain.AudioRecorderState
 import com.nborba.vocalize.core.audio.domain.InterruptionReason
+import com.nborba.vocalize.core.common.util.BuildVersionProvider
 import com.nborba.vocalize.core.common.util.MainDispatcherExtension
 import io.mockk.clearMocks
 import io.mockk.every
@@ -41,6 +44,7 @@ internal class MediaRecorderAudioRecorderTest {
     private val parentFile: File = mockk(relaxed = true)
     private val mockMediaRecorder: MediaRecorder = mockk(relaxed = true)
     private val mockAudioFocusRequest: AudioFocusRequest = mockk(relaxed = true)
+    private val buildVersionProvider: BuildVersionProvider = mockk()
 
     private lateinit var recorder: MediaRecorderAudioRecorder
 
@@ -51,12 +55,18 @@ internal class MediaRecorderAudioRecorderTest {
         every { context.getSystemService(Context.AUDIO_SERVICE) } returns audioManager
         every { outputFile.parentFile } returns parentFile
         every { parentFile.freeSpace } returns DEFAULT_FREE_SPACE_BYTES
+        every { buildVersionProvider.currentVersion() } returns Build.VERSION_CODES.Q
+        every { buildVersionProvider.isAtLeast(any()) } answers {
+            val apiLevel = firstArg<Int>()
+            buildVersionProvider.currentVersion() >= apiLevel
+        }
 
         recorder =
             MediaRecorderAudioRecorder(
                 context = context,
                 recorderFactory = { mockMediaRecorder },
                 audioFocusRequestBuilder = { mockAudioFocusRequest },
+                buildVersionProvider = buildVersionProvider,
             )
     }
 
@@ -316,6 +326,24 @@ internal class MediaRecorderAudioRecorderTest {
 
         assertRecordingState()
         verify(atLeast = 1) { mockMediaRecorder.reset() }
+    }
+
+    @Test
+    fun `when audio capture is silenced, pauses recording with MicrophoneSilenced`() {
+        grantPermissionsAndFocus()
+
+        val callbackSlot = slot<AudioManager.AudioRecordingCallback>()
+        every { audioManager.registerAudioRecordingCallback(capture(callbackSlot), any()) } returns Unit
+
+        recorder.start(outputFile)
+        assertRecordingState()
+
+        val mockConfig: AudioRecordingConfiguration = mockk(relaxed = true)
+        every { mockConfig.isClientSilenced } returns true
+
+        callbackSlot.captured.onRecordingConfigChanged(listOf(mockConfig))
+
+        assertPausedState(InterruptionReason.MicrophoneSilenced)
     }
 
     @Test

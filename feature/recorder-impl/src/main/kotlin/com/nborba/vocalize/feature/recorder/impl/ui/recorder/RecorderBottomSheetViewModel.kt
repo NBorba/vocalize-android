@@ -175,6 +175,7 @@ internal class RecorderBottomSheetViewModel
                 when (reason) {
                     InterruptionReason.AudioFocusLoss -> "Audio focus lost"
                     InterruptionReason.IncomingCall -> "Incoming call"
+                    InterruptionReason.MicrophoneSilenced -> "Microphone silenced"
                     InterruptionReason.StorageFull -> "Device storage full"
                     InterruptionReason.UnknownError -> "Unknown error"
                 }

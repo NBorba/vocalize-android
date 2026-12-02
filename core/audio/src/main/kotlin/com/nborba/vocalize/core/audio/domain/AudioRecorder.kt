@@ -6,6 +6,7 @@ import java.io.File
 enum class InterruptionReason {
     AudioFocusLoss,
     IncomingCall,
+    MicrophoneSilenced,
     StorageFull,
     UnknownError,
 }
