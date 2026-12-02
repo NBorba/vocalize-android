@@ -166,15 +166,13 @@ internal class MediaRecorderAudioRecorder
                     // Triggered when storage max size limit is reached
                     setOnInfoListener { _, what, _ ->
                         if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED) {
-                            this@MediaRecorderAudioRecorder.stop()
-                            _state.value = AudioRecorderState.Idle(InterruptionReason.StorageFull)
+                            this@MediaRecorderAudioRecorder.stop(InterruptionReason.StorageFull)
                         }
                     }
 
                     // Triggered on hardware/encoder native errors
                     setOnErrorListener { _, _, _ ->
-                        this@MediaRecorderAudioRecorder.stop()
-                        _state.value = AudioRecorderState.Idle(InterruptionReason.UnknownError)
+                        this@MediaRecorderAudioRecorder.stop(InterruptionReason.UnknownError)
                     }
 
                     prepare()
@@ -186,8 +184,7 @@ internal class MediaRecorderAudioRecorder
                 startTracking()
             } catch (ex: Exception) {
                 Log.e("MediaRecorderAudioRecorder", "Failed to prepare or start MediaRecorder", ex)
-                stop()
-                _state.value = AudioRecorderState.Idle(InterruptionReason.UnknownError)
+                stop(InterruptionReason.UnknownError)
             }
         }
 
@@ -223,7 +220,7 @@ internal class MediaRecorderAudioRecorder
             }
         }
 
-        override fun stop(): Boolean {
+        override fun stop(interruptionReason: InterruptionReason?): Boolean {
             var success = false
             // Acquire lock to prevent background sampling from modifying duration/waveform or
             // accessing MediaRecorder while hardware resources are being reset and released.
@@ -249,7 +246,7 @@ internal class MediaRecorderAudioRecorder
                 recorder = null
                 _durationMillis.value = 0L
                 _audioWaveform.value = emptyList()
-                _state.value = AudioRecorderState.Idle()
+                _state.value = AudioRecorderState.Idle(interruptionReason)
             }
             return success
         }
