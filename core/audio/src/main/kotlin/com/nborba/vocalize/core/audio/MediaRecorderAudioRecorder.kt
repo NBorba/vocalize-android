@@ -114,6 +114,14 @@ internal class MediaRecorderAudioRecorder
         }
 
         override fun start(outputFile: File) {
+            if (_state.value !is AudioRecorderState.Idle) {
+                Log.w(
+                    "MediaRecorderAudioRecorder",
+                    "start() called while active (state=${_state.value}); stopping previous session first",
+                )
+                stop()
+            }
+
             if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) !=
                 PackageManager.PERMISSION_GRANTED
             ) {
@@ -192,6 +200,10 @@ internal class MediaRecorderAudioRecorder
 
         override fun pause() {
             synchronized(stateLock) {
+                if (_state.value !is AudioRecorderState.Recording) {
+                    Log.w("MediaRecorderAudioRecorder", "pause() called when not recording (state=${_state.value})")
+                    return
+                }
                 val currentRecorder = recorder ?: return
                 try {
                     currentRecorder.pause()
@@ -204,6 +216,10 @@ internal class MediaRecorderAudioRecorder
 
         override fun resume() {
             synchronized(stateLock) {
+                if (_state.value !is AudioRecorderState.Paused) {
+                    Log.w("MediaRecorderAudioRecorder", "resume() called when not paused (state=${_state.value})")
+                    return
+                }
                 val currentRecorder = recorder ?: return
                 try {
                     currentRecorder.resume()
