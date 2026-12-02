@@ -186,8 +186,9 @@ internal class MediaRecorderAudioRecorder
         }
 
         override fun pause() {
+            val currentRecorder = recorder ?: return
             try {
-                recorder?.pause()
+                currentRecorder.pause()
                 _state.value = AudioRecorderState.Paused()
             } catch (ex: Exception) {
                 Log.e("MediaRecorderAudioRecorder", "Failed to pause recorder", ex)
@@ -195,8 +196,9 @@ internal class MediaRecorderAudioRecorder
         }
 
         override fun resume() {
+            val currentRecorder = recorder ?: return
             try {
-                recorder?.resume()
+                currentRecorder.resume()
                 _state.value = AudioRecorderState.Recording
             } catch (ex: Exception) {
                 Log.e("MediaRecorderAudioRecorder", "Failed to resume recorder", ex)

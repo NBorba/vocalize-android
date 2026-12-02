@@ -214,16 +214,45 @@ internal class MediaRecorderAudioRecorderTest {
     }
 
     @Test
-    fun `pause updates state to Paused`() {
+    fun `when recorder is idle, pause leaves state as Idle`() {
         recorder.pause()
 
+        assertEquals(AudioRecorderState.Idle(), recorder.state.value)
+    }
+
+    @Test
+    fun `when recorder is idle, resume leaves state as Idle`() {
+        recorder.resume()
+
+        assertEquals(AudioRecorderState.Idle(), recorder.state.value)
+    }
+
+    @Test
+    fun `when recording, pause transitions state to Paused`() {
+        every { ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) } returns
+            PackageManager.PERMISSION_GRANTED
+        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns
+            AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+
+        recorder.start(outputFile)
+        assertEquals(AudioRecorderState.Recording, recorder.state.value)
+
+        recorder.pause()
         assertEquals(AudioRecorderState.Paused(), recorder.state.value)
     }
 
     @Test
-    fun `resume updates state to Recording`() {
-        recorder.resume()
+    fun `when paused, resume transitions state to Recording`() {
+        every { ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) } returns
+            PackageManager.PERMISSION_GRANTED
+        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns
+            AudioManager.AUDIOFOCUS_REQUEST_GRANTED
 
+        recorder.start(outputFile)
+        recorder.pause()
+        assertEquals(AudioRecorderState.Paused(), recorder.state.value)
+
+        recorder.resume()
         assertEquals(AudioRecorderState.Recording, recorder.state.value)
     }
 
