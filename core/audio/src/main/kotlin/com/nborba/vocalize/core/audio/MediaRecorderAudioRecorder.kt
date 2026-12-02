@@ -73,6 +73,9 @@ internal class MediaRecorderAudioRecorder
         private var audioFocusRequest: AudioFocusRequest? = null
 
         private var recorder: MediaRecorder? = null
+
+        // Mutual exclusion lock ensuring background amplitude/duration sampling in startTracking()
+        // and session teardown in stop() do not race or access a released MediaRecorder instance.
         private val stateLock = Any()
 
         private val _state = MutableStateFlow<AudioRecorderState>(AudioRecorderState.Idle())
@@ -188,26 +191,32 @@ internal class MediaRecorderAudioRecorder
         }
 
         override fun pause() {
-            val currentRecorder = recorder ?: return
-            try {
-                currentRecorder.pause()
-                _state.value = AudioRecorderState.Paused()
-            } catch (ex: Exception) {
-                Log.e("MediaRecorderAudioRecorder", "Failed to pause recorder", ex)
+            synchronized(stateLock) {
+                val currentRecorder = recorder ?: return
+                try {
+                    currentRecorder.pause()
+                    _state.value = AudioRecorderState.Paused()
+                } catch (ex: Exception) {
+                    Log.e("MediaRecorderAudioRecorder", "Failed to pause recorder", ex)
+                }
             }
         }
 
         override fun resume() {
-            val currentRecorder = recorder ?: return
-            try {
-                currentRecorder.resume()
-                _state.value = AudioRecorderState.Recording
-            } catch (ex: Exception) {
-                Log.e("MediaRecorderAudioRecorder", "Failed to resume recorder", ex)
+            synchronized(stateLock) {
+                val currentRecorder = recorder ?: return
+                try {
+                    currentRecorder.resume()
+                    _state.value = AudioRecorderState.Recording
+                } catch (ex: Exception) {
+                    Log.e("MediaRecorderAudioRecorder", "Failed to resume recorder", ex)
+                }
             }
         }
 
         override fun stop() {
+            // Acquire lock to prevent background sampling from modifying duration/waveform or
+            // accessing MediaRecorder while hardware resources are being reset and released.
             synchronized(stateLock) {
                 stopTracking()
                 unregisterCallStateListener()
@@ -230,7 +239,10 @@ internal class MediaRecorderAudioRecorder
             }
         }
 
-        override fun getMaxAmplitude(): Int = recorder?.maxAmplitude ?: 0
+        override fun getMaxAmplitude(): Int =
+            synchronized(stateLock) {
+                recorder?.maxAmplitude ?: 0
+            }
 
         override fun close() {
             stop()
@@ -247,6 +259,8 @@ internal class MediaRecorderAudioRecorder
                         val elapsed = now - lastTime
                         lastTime = now
 
+                        // Synchronize with stop() teardown to ensure amplitude reads and StateFlow updates
+                        // do not execute concurrently with MediaRecorder release or post-stop state resets.
                         synchronized(stateLock) {
                             if (_state.value is AudioRecorderState.Recording) {
                                 val rawAmplitude = getMaxAmplitude()
