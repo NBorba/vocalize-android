@@ -54,16 +54,22 @@ class AndroidTestConventionPlugin : Plugin<Project> {
                 testRuntimeOnly(libs.findLibrary("junit.jupiter.engine").get())
                 testRuntimeOnly(libs.findLibrary("junit.platformLauncher").get())
 
-                androidTestImplementation(platform(libs.findLibrary("androidx.compose.bom").get()))
                 androidTestImplementation(libs.findLibrary("androidx.junit").get())
                 androidTestImplementation(libs.findLibrary("androidx.test.rules").get())
                 androidTestImplementation(libs.findLibrary("androidx.espresso.core").get())
-                androidTestImplementation(libs.findLibrary("androidx.compose.ui.test.junit4").get())
                 androidTestImplementation(libs.findLibrary("androidx.lifecycle.runtime.testing").get())
-                debugImplementation(libs.findLibrary("androidx.compose.ui.test.manifest").get())
+            }
 
-                add("testFixturesImplementation", platform(libs.findLibrary("androidx.compose.bom").get()))
-                add("testFixturesImplementation", libs.findLibrary("androidx.compose.runtime").get())
+            pluginManager.withPlugin("org.jetbrains.kotlin.plugin.compose") {
+                dependencies {
+                    androidTestImplementation(platform(libs.findLibrary("androidx.compose.bom").get()))
+                    androidTestImplementation(libs.findLibrary("androidx.compose.ui.test.junit4").get())
+                    debugImplementation(platform(libs.findLibrary("androidx.compose.bom").get()))
+                    debugImplementation(libs.findLibrary("androidx.compose.ui.test.manifest").get())
+
+                    add("testFixturesImplementation", platform(libs.findLibrary("androidx.compose.bom").get()))
+                    add("testFixturesImplementation", libs.findLibrary("androidx.compose.runtime").get())
+                }
             }
         }
     }
