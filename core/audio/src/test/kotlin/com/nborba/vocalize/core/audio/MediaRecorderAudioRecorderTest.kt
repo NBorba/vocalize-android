@@ -217,6 +217,25 @@ internal class MediaRecorderAudioRecorderTest {
     }
 
     @Test
+    fun `when audio focus request is denied on resume, resume leaves state as Paused with AudioFocusLoss`() {
+        grantPermissionsAndFocus()
+
+        recorder.start(outputFile)
+        recorder.pause()
+        assertEquals(AudioRecorderState.Paused(), recorder.state.value)
+
+        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns
+            AudioManager.AUDIOFOCUS_REQUEST_FAILED
+
+        recorder.resume()
+
+        assertEquals(
+            AudioRecorderState.Paused(InterruptionReason.AudioFocusLoss),
+            recorder.state.value,
+        )
+    }
+
+    @Test
     fun `when start is called while active, stops previous session before starting new recording`() {
         grantPermissionsAndFocus()
 

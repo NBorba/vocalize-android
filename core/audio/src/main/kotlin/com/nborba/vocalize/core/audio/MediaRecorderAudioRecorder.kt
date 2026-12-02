@@ -211,6 +211,18 @@ internal class MediaRecorderAudioRecorder
                     return
                 }
                 val currentRecorder = recorder ?: return
+
+                val focusGranted =
+                    requestAudioFocus {
+                        pause(InterruptionReason.AudioFocusLoss)
+                    }
+
+                if (!focusGranted) {
+                    Log.w("MediaRecorderAudioRecorder", "resume() failed: Audio focus not granted")
+                    _state.value = AudioRecorderState.Paused(InterruptionReason.AudioFocusLoss)
+                    return
+                }
+
                 try {
                     currentRecorder.resume()
                     _state.value = AudioRecorderState.Recording
