@@ -188,6 +188,7 @@ internal class MediaRecorderAudioRecorder
                     _state.value = AudioRecorderState.Recording
                 } catch (ex: Exception) {
                     Log.e(TAG, "Failed to resume recorder", ex)
+                    releaseAudioFocus()
                 }
             }
         }

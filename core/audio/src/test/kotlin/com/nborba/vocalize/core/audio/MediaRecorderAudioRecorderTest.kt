@@ -232,6 +232,19 @@ internal class MediaRecorderAudioRecorderTest {
         assertPausedState(InterruptionReason.AudioFocusLoss)
     }
 
+    @Test
+    fun `when recorder resume throws exception, releases audio focus`() {
+        grantPermissionsAndFocus()
+        recorder.start(outputFile)
+        recorder.pause()
+
+        every { mockMediaRecorder.resume() } throws RuntimeException("Native resume failed")
+
+        recorder.resume()
+
+        verify(atLeast = 1) { audioManager.abandonAudioFocusRequest(any()) }
+    }
+
     @Suppress("DEPRECATION")
     @Test
     fun `when incoming call is active on resume, resume leaves state as Paused with IncomingCall`() {
