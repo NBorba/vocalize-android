@@ -114,18 +114,16 @@ internal class MediaRecorderAudioRecorder
                 _state.value = AudioRecorderState.Paused(InterruptionReason.IncomingCall)
             }
 
-            val minRequiredBytes = 5_000_000L // 5 MB minimum threshold to allow starting
             val availableBytes = outputFile.parentFile?.freeSpace ?: 0L
 
             // Early return if space is insufficient to start recording
-            if (availableBytes < minRequiredBytes) {
+            if (availableBytes < MIN_FREE_BYTES) {
                 Log.w("MediaRecorderAudioRecorder", "Insufficient storage space ($availableBytes bytes free)")
                 _state.value = AudioRecorderState.Idle(InterruptionReason.StorageFull)
                 return
             }
 
-            val safetyMargin = 50_000_000L // 50 MB
-            val maxSizeBytes = (availableBytes - safetyMargin).coerceAtLeast(minRequiredBytes)
+            val maxSizeBytes = (availableBytes - MAX_SIZE_BYTES).coerceAtLeast(MIN_FREE_BYTES)
 
             try {
                 val recorderInstance =
@@ -296,5 +294,10 @@ internal class MediaRecorderAudioRecorder
             const val SAMPLE_INTERVAL_MS = 100L
             const val MAX_WAVEFORM_SAMPLES = 50
             const val MAX_AMPLITUDE_RANGE = 32767f
+
+            // Initial values; Can be adjusted based on necessity
+            // TODO: Get from a settings use case
+            const val MIN_FREE_BYTES = 5_000_000L // 5 MB
+            const val MAX_SIZE_BYTES = 50_000_000L // 50 MB
         }
     }
