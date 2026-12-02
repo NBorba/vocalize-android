@@ -253,7 +253,7 @@ internal class RecorderBottomSheetViewModelTest {
 
         assertEquals(RecorderState.Paused, viewModel.uiState.value.state)
         assertEquals(
-            RecorderEffect.ShowToast("Recording paused due to incoming call"),
+            RecorderEffect.ShowToast("Recording paused: Incoming call"),
             viewModel.uiState.value.effect,
         )
     }
@@ -266,7 +266,7 @@ internal class RecorderBottomSheetViewModelTest {
 
         assertEquals(RecorderState.Idle, viewModel.uiState.value.state)
         assertEquals(
-            RecorderEffect.ShowToast("Recording stopped: Device storage full"),
+            RecorderEffect.ShowToast("Could not start recording: Device storage full"),
             viewModel.uiState.value.effect,
         )
     }
@@ -279,7 +279,7 @@ internal class RecorderBottomSheetViewModelTest {
 
         assertEquals(RecorderState.Idle, viewModel.uiState.value.state)
         assertEquals(
-            RecorderEffect.ShowToast("Recording stopped due to an error"),
+            RecorderEffect.ShowToast("Could not start recording: Unknown error"),
             viewModel.uiState.value.effect,
         )
     }

@@ -9,9 +9,11 @@ import android.media.AudioManager
 import android.media.MediaRecorder
 import android.os.Build
 import android.os.SystemClock
+import android.telecom.TelecomManager
 import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
 import android.util.Log
+import androidx.annotation.RequiresPermission
 import androidx.core.content.ContextCompat
 import com.nborba.vocalize.core.audio.domain.AudioRecorder
 import com.nborba.vocalize.core.audio.domain.AudioRecorderState
@@ -71,8 +73,8 @@ internal class MediaRecorderAudioRecorder
 
         private val audioManager: AudioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         private var audioFocusRequest: AudioFocusRequest? = null
-
         private var recorder: MediaRecorder? = null
+        private var telephonyCallback: TelephonyCallback? = null
 
         // Mutual exclusion lock ensuring background amplitude/duration sampling in startTracking()
         // and session teardown in stop() do not race or access a released MediaRecorder instance.
@@ -88,9 +90,134 @@ internal class MediaRecorderAudioRecorder
         override val audioWaveform: StateFlow<List<Float>> = _audioWaveform.asStateFlow()
 
         private var trackingJob: Job? = null
-
         private var baseTimeMs = 0L
         private var pauseTimeMs = 0L
+
+        override fun start(outputFile: File) {
+            if (_state.value !is AudioRecorderState.Idle) {
+                Log.w(TAG, "start() called while active (state=${_state.value}); stopping previous session first")
+                stop()
+            }
+
+            if (!hasPermission(Manifest.permission.RECORD_AUDIO)) {
+                Log.e(TAG, "RECORD_AUDIO permission not granted")
+                _state.value = AudioRecorderState.Idle(InterruptionReason.UnknownError)
+                return
+            }
+
+            val availableBytes = getAvailableStorageBytes(outputFile)
+            if (availableBytes < MIN_FREE_BYTES) {
+                Log.w(TAG, "Insufficient storage space ($availableBytes bytes free)")
+                _state.value = AudioRecorderState.Idle(InterruptionReason.StorageFull)
+                return
+            }
+
+            val focusGranted = requestAudioFocus { pause(InterruptionReason.AudioFocusLoss) }
+            if (!focusGranted) {
+                _state.value = AudioRecorderState.Idle(InterruptionReason.AudioFocusLoss)
+                return
+            }
+
+            if (isCallActive) {
+                Log.w(TAG, "start() failed: Active phone call")
+                _state.value = AudioRecorderState.Idle(InterruptionReason.IncomingCall)
+                return
+            }
+
+            registerCallStateListener { pause(InterruptionReason.IncomingCall) }
+
+            val maxSizeBytes = (availableBytes - MAX_SIZE_BYTES).coerceAtLeast(MIN_FREE_BYTES)
+
+            try {
+                recorder = setupAndStartRecorder(outputFile, maxSizeBytes)
+                resetTrackingData()
+                _state.value = AudioRecorderState.Recording
+                startTracking()
+            } catch (ex: Exception) {
+                Log.e(TAG, "Failed to prepare or start MediaRecorder", ex)
+                stop(InterruptionReason.UnknownError)
+            }
+        }
+
+        override fun pause(interruptionReason: InterruptionReason?) {
+            synchronized(stateLock) {
+                if (_state.value !is AudioRecorderState.Recording) {
+                    Log.w(TAG, "pause() called when not recording (state=${_state.value})")
+                    return
+                }
+                val currentRecorder = recorder ?: return
+                try {
+                    currentRecorder.pause()
+                    pauseTimeMs = SystemClock.elapsedRealtime()
+                    _durationMillis.value = pauseTimeMs - baseTimeMs
+                    releaseAudioFocus()
+                    _state.value = AudioRecorderState.Paused(interruptionReason)
+                } catch (ex: Exception) {
+                    Log.e(TAG, "Failed to pause recorder", ex)
+                }
+            }
+        }
+
+        @RequiresPermission(Manifest.permission.READ_PHONE_STATE)
+        override fun resume() {
+            synchronized(stateLock) {
+                if (_state.value !is AudioRecorderState.Paused) {
+                    Log.w(TAG, "resume() called when not paused (state=${_state.value})")
+                    return
+                }
+
+                if (isCallActive) {
+                    Log.w(TAG, "resume() failed: Active phone call")
+                    _state.value = AudioRecorderState.Paused(InterruptionReason.IncomingCall)
+                    return
+                }
+
+                val currentRecorder = recorder ?: return
+
+                val focusGranted = requestAudioFocus { pause(InterruptionReason.AudioFocusLoss) }
+                if (!focusGranted) {
+                    Log.w(TAG, "resume() failed: Audio focus not granted")
+                    _state.value = AudioRecorderState.Paused(InterruptionReason.AudioFocusLoss)
+                    return
+                }
+
+                try {
+                    currentRecorder.resume()
+                    val pauseDuration = SystemClock.elapsedRealtime() - pauseTimeMs
+                    baseTimeMs += pauseDuration
+                    _state.value = AudioRecorderState.Recording
+                } catch (ex: Exception) {
+                    Log.e(TAG, "Failed to resume recorder", ex)
+                }
+            }
+        }
+
+        override fun stop(interruptionReason: InterruptionReason?): Boolean {
+            synchronized(stateLock) {
+                stopTracking()
+                unregisterCallStateListener()
+                releaseAudioFocus()
+
+                val success = releaseRecorder()
+                clearTrackingData()
+                _state.value = AudioRecorderState.Idle(interruptionReason)
+                return success
+            }
+        }
+
+        override fun getMaxAmplitude(): Int =
+            synchronized(stateLock) {
+                recorder?.maxAmplitude ?: 0
+            }
+
+        override fun close() {
+            stop()
+        }
+
+        private fun hasPermission(permission: String): Boolean =
+            ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+        private fun getAvailableStorageBytes(file: File): Long = file.parentFile?.freeSpace ?: 0L
 
         private fun createRecorder(): MediaRecorder =
             recorderFactory(context).apply {
@@ -105,11 +232,55 @@ internal class MediaRecorderAudioRecorder
                 }
             }
 
+        private fun setupAndStartRecorder(
+            outputFile: File,
+            maxSizeBytes: Long,
+        ): MediaRecorder {
+            val recorderInstance = createRecorder()
+            recorder = recorderInstance
+
+            return recorderInstance.apply {
+                setOutputFile(outputFile.absolutePath)
+                try {
+                    setMaxFileSize(maxSizeBytes)
+                } catch (ex: Exception) {
+                    Log.e(TAG, "Failed to set max file size", ex)
+                }
+
+                setOnInfoListener { _, what, _ ->
+                    if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED) {
+                        this@MediaRecorderAudioRecorder.stop(InterruptionReason.StorageFull)
+                    }
+                }
+
+                setOnErrorListener { _, _, _ ->
+                    this@MediaRecorderAudioRecorder.stop(InterruptionReason.UnknownError)
+                }
+
+                prepare()
+                start()
+            }
+        }
+
+        private fun releaseRecorder(): Boolean {
+            val activeRecorder = recorder ?: return false
+            return try {
+                activeRecorder.stop()
+                true
+            } catch (ex: RuntimeException) {
+                Log.e(TAG, "Failed to stop", ex)
+                false
+            } finally {
+                activeRecorder.reset()
+                activeRecorder.release()
+                recorder = null
+            }
+        }
+
         private fun requestAudioFocus(onFocusLost: () -> Unit): Boolean {
             releaseAudioFocus()
             val request = audioFocusRequestBuilder(onFocusLost)
             audioFocusRequest = request
-
             return audioManager.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         }
 
@@ -120,174 +291,18 @@ internal class MediaRecorderAudioRecorder
             }
         }
 
-        override fun start(outputFile: File) {
-            if (_state.value !is AudioRecorderState.Idle) {
-                Log.w(
-                    "MediaRecorderAudioRecorder",
-                    "start() called while active (state=${_state.value}); stopping previous session first",
-                )
-                stop()
-            }
-
-            if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) !=
-                PackageManager.PERMISSION_GRANTED
-            ) {
-                Log.e("MediaRecorderAudioRecorder", "RECORD_AUDIO permission not granted")
-                _state.value = AudioRecorderState.Idle(InterruptionReason.UnknownError)
-                return
-            }
-
-            val availableBytes = outputFile.parentFile?.freeSpace ?: 0L
-
-            // Early return if space is insufficient to start recording
-            if (availableBytes < MIN_FREE_BYTES) {
-                Log.w("MediaRecorderAudioRecorder", "Insufficient storage space ($availableBytes bytes free)")
-                _state.value = AudioRecorderState.Idle(InterruptionReason.StorageFull)
-                return
-            }
-
-            val focusGranted = requestAudioFocus { pause(InterruptionReason.AudioFocusLoss) }
-
-            if (!focusGranted) {
-                _state.value = AudioRecorderState.Idle(InterruptionReason.AudioFocusLoss)
-                return
-            }
-
-            registerCallStateListener { pause(InterruptionReason.IncomingCall) }
-
-            val maxSizeBytes = (availableBytes - MAX_SIZE_BYTES).coerceAtLeast(MIN_FREE_BYTES)
-
-            try {
-                val recorderInstance = createRecorder()
-                recorder = recorderInstance
-
-                recorderInstance.apply {
-                    setOutputFile(outputFile.absolutePath)
-
-                    try {
-                        setMaxFileSize(maxSizeBytes)
-                    } catch (ex: Exception) {
-                        Log.e("MediaRecorderAudioRecorder", "Failed to set max file size", ex)
-                    }
-
-                    // Triggered when storage max size limit is reached
-                    setOnInfoListener { _, what, _ ->
-                        if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED) {
-                            this@MediaRecorderAudioRecorder.stop(InterruptionReason.StorageFull)
-                        }
-                    }
-
-                    // Triggered on hardware/encoder native errors
-                    setOnErrorListener { _, _, _ ->
-                        this@MediaRecorderAudioRecorder.stop(InterruptionReason.UnknownError)
-                    }
-
-                    prepare()
-                    start()
-                }
-
-                _durationMillis.value = 0L
-                baseTimeMs = SystemClock.elapsedRealtime()
-                pauseTimeMs = 0L
-                _audioWaveform.value = emptyList()
-                _state.value = AudioRecorderState.Recording
-
-                startTracking()
-            } catch (ex: Exception) {
-                Log.e("MediaRecorderAudioRecorder", "Failed to prepare or start MediaRecorder", ex)
-                stop(InterruptionReason.UnknownError)
-            }
+        private fun resetTrackingData() {
+            _durationMillis.value = 0L
+            baseTimeMs = SystemClock.elapsedRealtime()
+            pauseTimeMs = 0L
+            _audioWaveform.value = emptyList()
         }
 
-        override fun pause(interruptionReason: InterruptionReason?) {
-            synchronized(stateLock) {
-                if (_state.value !is AudioRecorderState.Recording) {
-                    Log.w("MediaRecorderAudioRecorder", "pause() called when not recording (state=${_state.value})")
-                    return
-                }
-                val currentRecorder = recorder ?: return
-                try {
-                    currentRecorder.pause()
-                    pauseTimeMs = SystemClock.elapsedRealtime()
-                    _durationMillis.value = pauseTimeMs - baseTimeMs
-                    releaseAudioFocus()
-                    _state.value = AudioRecorderState.Paused(interruptionReason)
-                } catch (ex: Exception) {
-                    Log.e("MediaRecorderAudioRecorder", "Failed to pause recorder", ex)
-                }
-            }
-        }
-
-        override fun resume() {
-            synchronized(stateLock) {
-                if (_state.value !is AudioRecorderState.Paused) {
-                    Log.w("MediaRecorderAudioRecorder", "resume() called when not paused (state=${_state.value})")
-                    return
-                }
-                val currentRecorder = recorder ?: return
-
-                val focusGranted =
-                    requestAudioFocus {
-                        pause(InterruptionReason.AudioFocusLoss)
-                    }
-
-                if (!focusGranted) {
-                    Log.w("MediaRecorderAudioRecorder", "resume() failed: Audio focus not granted")
-                    _state.value = AudioRecorderState.Paused(InterruptionReason.AudioFocusLoss)
-                    return
-                }
-
-                try {
-                    currentRecorder.resume()
-                    val pauseDuration = SystemClock.elapsedRealtime() - pauseTimeMs
-                    baseTimeMs += pauseDuration
-                    _state.value = AudioRecorderState.Recording
-                } catch (ex: Exception) {
-                    Log.e("MediaRecorderAudioRecorder", "Failed to resume recorder", ex)
-                }
-            }
-        }
-
-        override fun stop(interruptionReason: InterruptionReason?): Boolean {
-            var success = false
-            // Acquire lock to prevent background sampling from modifying duration/waveform or
-            // accessing MediaRecorder while hardware resources are being reset and released.
-            synchronized(stateLock) {
-                stopTracking()
-                unregisterCallStateListener()
-                releaseAudioFocus()
-
-                val activeRecorder = recorder
-                if (activeRecorder != null) {
-                    success =
-                        try {
-                            activeRecorder.stop()
-                            true
-                        } catch (ex: RuntimeException) {
-                            Log.e("MediaRecorderAudioRecorder", "Failed to stop", ex)
-                            false
-                        } finally {
-                            activeRecorder.reset()
-                            activeRecorder.release()
-                        }
-                }
-                recorder = null
-                _durationMillis.value = 0L
-                baseTimeMs = 0L
-                pauseTimeMs = 0L
-                _audioWaveform.value = emptyList()
-                _state.value = AudioRecorderState.Idle(interruptionReason)
-            }
-            return success
-        }
-
-        override fun getMaxAmplitude(): Int =
-            synchronized(stateLock) {
-                recorder?.maxAmplitude ?: 0
-            }
-
-        override fun close() {
-            stop()
+        private fun clearTrackingData() {
+            _durationMillis.value = 0L
+            baseTimeMs = 0L
+            pauseTimeMs = 0L
+            _audioWaveform.value = emptyList()
         }
 
         private fun startTracking() {
@@ -298,14 +313,12 @@ internal class MediaRecorderAudioRecorder
                     while (isActive) {
                         delay(SAMPLE_INTERVAL_MS.milliseconds)
 
-                        // Synchronize with stop() teardown to ensure amplitude reads and StateFlow updates
-                        // do not execute concurrently with MediaRecorder release or post-stop state resets.
                         synchronized(stateLock) {
                             if (_state.value is AudioRecorderState.Recording && trackingJob === currentJob) {
                                 val currentDuration = SystemClock.elapsedRealtime() - baseTimeMs
-
                                 val rawAmplitude = getMaxAmplitude()
                                 val normalized = (rawAmplitude / MAX_AMPLITUDE_RANGE).coerceIn(0f, 1f)
+
                                 _durationMillis.value = currentDuration
                                 _audioWaveform.update { current ->
                                     val updated = current + normalized
@@ -326,13 +339,26 @@ internal class MediaRecorderAudioRecorder
             trackingJob = null
         }
 
-        private var telephonyCallback: TelephonyCallback? = null
+        private val isCallActive: Boolean
+            get() =
+                hasPermission(Manifest.permission.READ_PHONE_STATE) &&
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        val telecomManager = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
+                        @Suppress("MissingPermission")
+                        telecomManager?.isInCall == true
+                    } else {
+                        @Suppress("DEPRECATION")
+                        val telephonyManager =
+                            context.getSystemService(
+                                Context.TELEPHONY_SERVICE,
+                            ) as? TelephonyManager
+                        telephonyManager?.callState == TelephonyManager.CALL_STATE_RINGING ||
+                            telephonyManager?.callState == TelephonyManager.CALL_STATE_OFFHOOK
+                    }
 
         private fun registerCallStateListener(onCallStarted: () -> Unit) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) ==
-                    PackageManager.PERMISSION_GRANTED
-                ) {
+                if (hasPermission(Manifest.permission.READ_PHONE_STATE)) {
                     try {
                         val telephonyManager = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
                         val callback =
@@ -348,11 +374,11 @@ internal class MediaRecorderAudioRecorder
                         telephonyCallback = callback
                         telephonyManager?.registerTelephonyCallback(context.mainExecutor, callback)
                     } catch (e: SecurityException) {
-                        Log.w("MediaRecorderAudioRecorder", "Failed to register call state listener", e)
+                        Log.w(TAG, "Failed to register call state listener", e)
                     }
                 } else {
                     Log.w(
-                        "MediaRecorderAudioRecorder",
+                        TAG,
                         "READ_PHONE_STATE permission not granted; skipping call state listener registration",
                     )
                 }
@@ -366,7 +392,7 @@ internal class MediaRecorderAudioRecorder
                         val telephonyManager = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
                         telephonyManager?.unregisterTelephonyCallback(callback)
                     } catch (e: SecurityException) {
-                        Log.w("MediaRecorderAudioRecorder", "Failed to unregister call state listener", e)
+                        Log.w(TAG, "Failed to unregister call state listener", e)
                     }
                 }
                 telephonyCallback = null
@@ -374,13 +400,12 @@ internal class MediaRecorderAudioRecorder
         }
 
         private companion object {
-            const val SAMPLE_INTERVAL_MS = 100L
-            const val MAX_WAVEFORM_SAMPLES = 50
-            const val MAX_AMPLITUDE_RANGE = 32767f
+            private const val TAG = "MediaRecorderAudioRecorder"
+            private const val SAMPLE_INTERVAL_MS = 100L
+            private const val MAX_WAVEFORM_SAMPLES = 50
+            private const val MAX_AMPLITUDE_RANGE = 32767f
 
-            // Initial values; Can be adjusted based on necessity
-            // TODO: Get from a settings use case
-            const val MIN_FREE_BYTES = 5_000_000L // 5 MB
-            const val MAX_SIZE_BYTES = 50_000_000L // 50 MB
+            private const val MIN_FREE_BYTES = 5_000_000L // 5 MB
+            private const val MAX_SIZE_BYTES = 50_000_000L // 50 MB
         }
     }

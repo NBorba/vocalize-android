@@ -151,20 +151,20 @@ internal class RecorderBottomSheetViewModel
             reason: InterruptionReason,
             state: RecorderState,
         ): RecorderEffect.ShowToast {
+            val base =
+                if (state == RecorderState.Idle) {
+                    "Could not start recording:"
+                } else {
+                    "Recording paused:"
+                }
             val message =
                 when (reason) {
-                    InterruptionReason.AudioFocusLoss -> {
-                        if (state == RecorderState.Idle) {
-                            "Could not start recording: Audio focus lost"
-                        } else {
-                            "Recording paused: Audio focus lost"
-                        }
-                    }
-                    InterruptionReason.IncomingCall -> "Recording paused due to incoming call"
-                    InterruptionReason.StorageFull -> "Recording stopped: Device storage full"
-                    InterruptionReason.UnknownError -> "Recording stopped due to an error"
+                    InterruptionReason.AudioFocusLoss -> "Audio focus lost"
+                    InterruptionReason.IncomingCall -> "Incoming call"
+                    InterruptionReason.StorageFull -> "Device storage full"
+                    InterruptionReason.UnknownError -> "Unknown error"
                 }
-            return RecorderEffect.ShowToast(message)
+            return RecorderEffect.ShowToast("$base $message")
         }
 
         private fun requireAudioPermission(onPermissionGranted: () -> Unit) {

@@ -232,6 +232,28 @@ internal class MediaRecorderAudioRecorderTest {
         assertPausedState(InterruptionReason.AudioFocusLoss)
     }
 
+    @Suppress("DEPRECATION")
+    @Test
+    fun `when incoming call is active on resume, resume leaves state as Paused with IncomingCall`() {
+        grantPermissionsAndFocus()
+        recorder.start(outputFile)
+        recorder.pause()
+
+        every { ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) } returns
+            PackageManager.PERMISSION_GRANTED
+
+        val mockTelecomManager: android.telecom.TelecomManager = mockk(relaxed = true)
+        every { context.getSystemService(Context.TELECOM_SERVICE) } returns mockTelecomManager
+        every { mockTelecomManager.isInCall } returns true
+
+        val mockTelephonyManager: android.telephony.TelephonyManager = mockk(relaxed = true)
+        every { context.getSystemService(Context.TELEPHONY_SERVICE) } returns mockTelephonyManager
+        every { mockTelephonyManager.callState } returns android.telephony.TelephonyManager.CALL_STATE_OFFHOOK
+
+        recorder.resume()
+        assertPausedState(InterruptionReason.IncomingCall)
+    }
+
     @Test
     fun `when start is called while active, stops previous session before starting new recording`() {
         grantPermissionsAndFocus()
