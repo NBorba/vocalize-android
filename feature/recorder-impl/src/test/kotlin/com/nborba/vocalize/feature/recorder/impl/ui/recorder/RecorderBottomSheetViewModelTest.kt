@@ -233,6 +233,19 @@ internal class RecorderBottomSheetViewModelTest {
     }
 
     @Test
+    fun `when audio focus loss occurs while idle, emits could not start recording message`() {
+        viewModel = viewModel()
+
+        audioRecorderStateFlow.value = AudioRecorderState.Idle(InterruptionReason.AudioFocusLoss)
+
+        assertEquals(RecorderState.Idle, viewModel.uiState.value.state)
+        assertEquals(
+            RecorderEffect.ShowToast("Could not start recording: Audio focus lost"),
+            viewModel.uiState.value.effect,
+        )
+    }
+
+    @Test
     fun `when incoming call interruption occurs, pauses recording`() {
         viewModel = viewModel()
 

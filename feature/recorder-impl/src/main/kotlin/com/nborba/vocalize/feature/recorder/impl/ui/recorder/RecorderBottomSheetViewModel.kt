@@ -65,7 +65,7 @@ internal class RecorderBottomSheetViewModel
                             AudioRecorderState.Recording -> null
                         }
 
-                    val toastEffect = reason?.let { getInterruptionToastEffect(it) }
+                    val toastEffect = reason?.let { getInterruptionToastEffect(it, uiRecorderState) }
 
                     _uiState.update { current ->
                         current.copy(
@@ -147,10 +147,19 @@ internal class RecorderBottomSheetViewModel
 
         private fun stopRecording(): Boolean = audioRecorder.stop()
 
-        private fun getInterruptionToastEffect(reason: InterruptionReason): RecorderEffect.ShowToast {
+        private fun getInterruptionToastEffect(
+            reason: InterruptionReason,
+            state: RecorderState,
+        ): RecorderEffect.ShowToast {
             val message =
                 when (reason) {
-                    InterruptionReason.AudioFocusLoss -> "Recording paused: Audio focus lost"
+                    InterruptionReason.AudioFocusLoss -> {
+                        if (state == RecorderState.Idle) {
+                            "Could not start recording: Audio focus lost"
+                        } else {
+                            "Recording paused: Audio focus lost"
+                        }
+                    }
                     InterruptionReason.IncomingCall -> "Recording paused due to incoming call"
                     InterruptionReason.StorageFull -> "Recording stopped: Device storage full"
                     InterruptionReason.UnknownError -> "Recording stopped due to an error"
