@@ -315,6 +315,19 @@ internal class MediaRecorderAudioRecorderTest {
     }
 
     @Test
+    fun `when recorder throws RuntimeException on reset, catches it, releases and sets state to Idle`() {
+        grantPermissionsAndFocus()
+        recorder.start(outputFile)
+        every { mockMediaRecorder.reset() } throws RuntimeException("Native reset failed")
+
+        val stopped = recorder.stop()
+
+        assertTrue(stopped)
+        assertIdleState(null)
+        verify { mockMediaRecorder.release() }
+    }
+
+    @Test
     fun `getMaxAmplitude returns recorder amplitude when recording and 0 when idle`() {
         assertEquals(0, recorder.getMaxAmplitude())
 

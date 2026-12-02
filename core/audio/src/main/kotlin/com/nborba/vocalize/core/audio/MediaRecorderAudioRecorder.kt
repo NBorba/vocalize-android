@@ -265,16 +265,30 @@ internal class MediaRecorderAudioRecorder
 
         private fun releaseRecorder(): Boolean {
             val activeRecorder = recorder ?: return false
-            return try {
-                activeRecorder.stop()
-                true
+            val success =
+                try {
+                    activeRecorder.stop()
+                    true
+                } catch (ex: RuntimeException) {
+                    Log.e(TAG, "Failed to stop", ex)
+                    false
+                }
+
+            safeRun("Failed to reset") { activeRecorder.reset() }
+            safeRun("Failed to release") { activeRecorder.release() }
+            recorder = null
+
+            return success
+        }
+
+        private inline fun safeRun(
+            actionName: String,
+            block: () -> Unit,
+        ) {
+            try {
+                block()
             } catch (ex: RuntimeException) {
-                Log.e(TAG, "Failed to stop", ex)
-                false
-            } finally {
-                activeRecorder.reset()
-                activeRecorder.release()
-                recorder = null
+                Log.e(TAG, actionName, ex)
             }
         }
 
