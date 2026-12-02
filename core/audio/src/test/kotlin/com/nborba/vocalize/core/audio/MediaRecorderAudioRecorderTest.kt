@@ -98,8 +98,6 @@ internal class MediaRecorderAudioRecorderTest {
     fun `when storage free space is below minimum, start sets state to Idle with StorageFull`() {
         every { ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) } returns
             PackageManager.PERMISSION_GRANTED
-        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns
-            AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         every { parentFile.freeSpace } returns 1_000_000L
 
         recorder.start(outputFile)
@@ -108,6 +106,7 @@ internal class MediaRecorderAudioRecorderTest {
             AudioRecorderState.Idle(InterruptionReason.StorageFull),
             recorder.state.value,
         )
+        verify(exactly = 0) { audioManager.requestAudioFocus(any<AudioFocusRequest>()) }
     }
 
     @Test

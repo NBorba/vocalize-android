@@ -111,6 +111,15 @@ internal class MediaRecorderAudioRecorder
                 return
             }
 
+            val availableBytes = outputFile.parentFile?.freeSpace ?: 0L
+
+            // Early return if space is insufficient to start recording
+            if (availableBytes < MIN_FREE_BYTES) {
+                Log.w("MediaRecorderAudioRecorder", "Insufficient storage space ($availableBytes bytes free)")
+                _state.value = AudioRecorderState.Idle(InterruptionReason.StorageFull)
+                return
+            }
+
             val focusGranted =
                 requestAudioFocus {
                     pause()
@@ -125,15 +134,6 @@ internal class MediaRecorderAudioRecorder
             registerCallStateListener {
                 pause()
                 _state.value = AudioRecorderState.Paused(InterruptionReason.IncomingCall)
-            }
-
-            val availableBytes = outputFile.parentFile?.freeSpace ?: 0L
-
-            // Early return if space is insufficient to start recording
-            if (availableBytes < MIN_FREE_BYTES) {
-                Log.w("MediaRecorderAudioRecorder", "Insufficient storage space ($availableBytes bytes free)")
-                _state.value = AudioRecorderState.Idle(InterruptionReason.StorageFull)
-                return
             }
 
             val maxSizeBytes = (availableBytes - MAX_SIZE_BYTES).coerceAtLeast(MIN_FREE_BYTES)
