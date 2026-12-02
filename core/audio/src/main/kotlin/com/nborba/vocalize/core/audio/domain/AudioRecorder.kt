@@ -15,10 +15,12 @@ sealed interface AudioRecorderState {
 
     data class Paused(
         val reason: InterruptionReason? = null,
+        val id: Long = System.currentTimeMillis(),
     ) : AudioRecorderState
 
     data class Idle(
         val reason: InterruptionReason? = null,
+        val id: Long = System.currentTimeMillis(),
     ) : AudioRecorderState
 }
 

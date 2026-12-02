@@ -61,7 +61,7 @@ internal class MediaRecorderAudioRecorderTest {
 
     @Test
     fun `initial state is Idle with zeroed duration and waveform`() {
-        assertEquals(AudioRecorderState.Idle(), recorder.state.value)
+        assertIdleState(null, recorder.state.value)
         assertEquals(0L, recorder.durationMillis.value)
         assertTrue(recorder.audioWaveform.value.isEmpty())
     }
@@ -73,10 +73,7 @@ internal class MediaRecorderAudioRecorderTest {
 
         recorder.start(outputFile)
 
-        assertEquals(
-            AudioRecorderState.Idle(InterruptionReason.UnknownError),
-            recorder.state.value,
-        )
+        assertIdleState(InterruptionReason.UnknownError, recorder.state.value)
     }
 
     @Test
@@ -88,10 +85,7 @@ internal class MediaRecorderAudioRecorderTest {
 
         recorder.start(outputFile)
 
-        assertEquals(
-            AudioRecorderState.Idle(InterruptionReason.AudioFocusLoss),
-            recorder.state.value,
-        )
+        assertIdleState(InterruptionReason.AudioFocusLoss, recorder.state.value)
     }
 
     @Test
@@ -102,10 +96,7 @@ internal class MediaRecorderAudioRecorderTest {
 
         recorder.start(outputFile)
 
-        assertEquals(
-            AudioRecorderState.Idle(InterruptionReason.StorageFull),
-            recorder.state.value,
-        )
+        assertIdleState(InterruptionReason.StorageFull, recorder.state.value)
         verify(exactly = 0) { audioManager.requestAudioFocus(any<AudioFocusRequest>()) }
     }
 
@@ -145,10 +136,7 @@ internal class MediaRecorderAudioRecorderTest {
             0,
         )
 
-        assertEquals(
-            AudioRecorderState.Idle(InterruptionReason.StorageFull),
-            recorder.state.value,
-        )
+        assertIdleState(InterruptionReason.StorageFull, recorder.state.value)
     }
 
     @Test
@@ -163,10 +151,7 @@ internal class MediaRecorderAudioRecorderTest {
 
         errorListenerSlot.captured.onError(mockMediaRecorder, 1, 0)
 
-        assertEquals(
-            AudioRecorderState.Idle(InterruptionReason.UnknownError),
-            recorder.state.value,
-        )
+        assertIdleState(InterruptionReason.UnknownError, recorder.state.value)
     }
 
     @Test
@@ -176,20 +161,17 @@ internal class MediaRecorderAudioRecorderTest {
 
         recorder.start(outputFile)
 
-        assertEquals(
-            AudioRecorderState.Idle(InterruptionReason.UnknownError),
-            recorder.state.value,
-        )
+        assertIdleState(InterruptionReason.UnknownError, recorder.state.value)
         verify { mockMediaRecorder.release() }
     }
 
     @Test
     fun `when idle, pause and resume maintain Idle state`() {
         recorder.pause()
-        assertEquals(AudioRecorderState.Idle(), recorder.state.value)
+        assertIdleState(null, recorder.state.value)
 
         recorder.resume()
-        assertEquals(AudioRecorderState.Idle(), recorder.state.value)
+        assertIdleState(null, recorder.state.value)
     }
 
     @Test
@@ -201,11 +183,11 @@ internal class MediaRecorderAudioRecorderTest {
 
         // Recording -> Paused
         recorder.pause()
-        assertEquals(AudioRecorderState.Paused(), recorder.state.value)
+        assertPausedState(null, recorder.state.value)
 
         // Redundant pause while Paused is ignored
         recorder.pause()
-        assertEquals(AudioRecorderState.Paused(), recorder.state.value)
+        assertPausedState(null, recorder.state.value)
 
         // Paused -> Recording
         recorder.resume()
@@ -222,17 +204,14 @@ internal class MediaRecorderAudioRecorderTest {
 
         recorder.start(outputFile)
         recorder.pause()
-        assertEquals(AudioRecorderState.Paused(), recorder.state.value)
+        assertPausedState(null, recorder.state.value)
 
         every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns
             AudioManager.AUDIOFOCUS_REQUEST_FAILED
 
         recorder.resume()
 
-        assertEquals(
-            AudioRecorderState.Paused(InterruptionReason.AudioFocusLoss),
-            recorder.state.value,
-        )
+        assertPausedState(InterruptionReason.AudioFocusLoss, recorder.state.value)
     }
 
     @Test
@@ -256,12 +235,12 @@ internal class MediaRecorderAudioRecorderTest {
     fun `stop and close reset recorder state, duration, and waveform`() {
         recorder.stop()
 
-        assertEquals(AudioRecorderState.Idle(), recorder.state.value)
+        assertIdleState(null, recorder.state.value)
         assertEquals(0L, recorder.durationMillis.value)
         assertTrue(recorder.audioWaveform.value.isEmpty())
 
         recorder.close()
-        assertEquals(AudioRecorderState.Idle(), recorder.state.value)
+        assertIdleState(null, recorder.state.value)
     }
 
     private fun grantPermissionsAndFocus() {
@@ -269,6 +248,22 @@ internal class MediaRecorderAudioRecorderTest {
             PackageManager.PERMISSION_GRANTED
         every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns
             AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+    }
+
+    private fun assertIdleState(
+        expectedReason: InterruptionReason?,
+        actual: AudioRecorderState,
+    ) {
+        assertTrue(actual is AudioRecorderState.Idle)
+        assertEquals(expectedReason, (actual as AudioRecorderState.Idle).reason)
+    }
+
+    private fun assertPausedState(
+        expectedReason: InterruptionReason?,
+        actual: AudioRecorderState,
+    ) {
+        assertTrue(actual is AudioRecorderState.Paused)
+        assertEquals(expectedReason, (actual as AudioRecorderState.Paused).reason)
     }
 
     private companion object {
