@@ -73,6 +73,7 @@ internal class MediaRecorderAudioRecorder
         private var audioFocusRequest: AudioFocusRequest? = null
 
         private var recorder: MediaRecorder? = null
+        private val stateLock = Any()
 
         private val _state = MutableStateFlow<AudioRecorderState>(AudioRecorderState.Idle())
         override val state: StateFlow<AudioRecorderState> = _state.asStateFlow()
@@ -207,24 +208,26 @@ internal class MediaRecorderAudioRecorder
         }
 
         override fun stop() {
-            stopTracking()
-            unregisterCallStateListener()
-            releaseAudioFocus()
+            synchronized(stateLock) {
+                stopTracking()
+                unregisterCallStateListener()
+                releaseAudioFocus()
 
-            recorder?.apply {
-                try {
-                    stop()
-                } catch (ex: RuntimeException) {
-                    Log.e("MediaRecorderAudioRecorder", "Failed to stop", ex)
-                } finally {
-                    reset()
-                    release()
+                recorder?.apply {
+                    try {
+                        stop()
+                    } catch (ex: RuntimeException) {
+                        Log.e("MediaRecorderAudioRecorder", "Failed to stop", ex)
+                    } finally {
+                        reset()
+                        release()
+                    }
                 }
+                recorder = null
+                _durationMillis.value = 0L
+                _audioWaveform.value = emptyList()
+                _state.value = AudioRecorderState.Idle()
             }
-            recorder = null
-            _durationMillis.value = 0L
-            _audioWaveform.value = emptyList()
-            _state.value = AudioRecorderState.Idle()
         }
 
         override fun getMaxAmplitude(): Int = recorder?.maxAmplitude ?: 0
@@ -244,16 +247,18 @@ internal class MediaRecorderAudioRecorder
                         val elapsed = now - lastTime
                         lastTime = now
 
-                        if (_state.value is AudioRecorderState.Recording) {
-                            _durationMillis.update { it + elapsed }
-                            val rawAmplitude = getMaxAmplitude()
-                            val normalized = (rawAmplitude / MAX_AMPLITUDE_RANGE).coerceIn(0f, 1f)
-                            _audioWaveform.update { current ->
-                                val updated = current + normalized
-                                if (updated.size > MAX_WAVEFORM_SAMPLES) {
-                                    updated.takeLast(MAX_WAVEFORM_SAMPLES)
-                                } else {
-                                    updated
+                        synchronized(stateLock) {
+                            if (_state.value is AudioRecorderState.Recording) {
+                                val rawAmplitude = getMaxAmplitude()
+                                val normalized = (rawAmplitude / MAX_AMPLITUDE_RANGE).coerceIn(0f, 1f)
+                                _durationMillis.update { it + elapsed }
+                                _audioWaveform.update { current ->
+                                    val updated = current + normalized
+                                    if (updated.size > MAX_WAVEFORM_SAMPLES) {
+                                        updated.takeLast(MAX_WAVEFORM_SAMPLES)
+                                    } else {
+                                        updated
+                                    }
                                 }
                             }
                         }
