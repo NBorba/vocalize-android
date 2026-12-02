@@ -10,6 +10,7 @@ import androidx.core.content.ContextCompat
 import com.nborba.vocalize.core.audio.domain.AudioRecorderState
 import com.nborba.vocalize.core.audio.domain.InterruptionReason
 import com.nborba.vocalize.core.common.util.MainDispatcherExtension
+import io.mockk.clearMocks
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -271,11 +272,12 @@ internal class MediaRecorderAudioRecorderTest {
         recorder.start(outputFile)
         recorder.pause()
 
+        clearMocks(audioManager, answers = false)
         every { mockMediaRecorder.resume() } throws RuntimeException("Native resume failed")
 
         recorder.resume()
 
-        verify(atLeast = 1) { audioManager.abandonAudioFocusRequest(any()) }
+        verify(exactly = 1) { audioManager.abandonAudioFocusRequest(any()) }
     }
 
     @Suppress("DEPRECATION")
