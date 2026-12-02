@@ -19,7 +19,10 @@ import org.junit.Test
 class VocalizeNavigationTest {
     @get:Rule
     val grantPermissionRule: GrantPermissionRule =
-        GrantPermissionRule.grant(Manifest.permission.RECORD_AUDIO)
+        GrantPermissionRule.grant(
+            Manifest.permission.RECORD_AUDIO,
+            Manifest.permission.READ_PHONE_STATE,
+        )
 
     @get:Rule
     val composeTestRule = createAndroidComposeRule<MainActivity>()
