@@ -65,9 +65,16 @@ internal class RecorderBottomSheetViewModel
                             AudioRecorderState.Recording -> null
                         }
 
-                    val toastEffect = reason?.let { getInterruptionToastEffect(it, uiRecorderState) }
-
                     _uiState.update { current ->
+                        val toastEffect =
+                            reason?.let {
+                                getInterruptionToastEffect(
+                                    reason = it,
+                                    newState = uiRecorderState,
+                                    previousState = current.state,
+                                )
+                            }
+
                         current.copy(
                             state = uiRecorderState,
                             effect = toastEffect ?: current.effect,
@@ -149,13 +156,20 @@ internal class RecorderBottomSheetViewModel
 
         private fun getInterruptionToastEffect(
             reason: InterruptionReason,
-            state: RecorderState,
+            newState: RecorderState,
+            previousState: RecorderState,
         ): RecorderEffect.ShowToast {
             val base =
-                if (state == RecorderState.Idle) {
-                    "Could not start recording:"
-                } else {
-                    "Recording paused:"
+                when (newState) {
+                    RecorderState.Paused -> "Recording paused:"
+                    RecorderState.Idle -> {
+                        if (previousState == RecorderState.Idle) {
+                            "Could not start recording:"
+                        } else {
+                            "Recording stopped:"
+                        }
+                    }
+                    RecorderState.Recording -> ""
                 }
             val message =
                 when (reason) {

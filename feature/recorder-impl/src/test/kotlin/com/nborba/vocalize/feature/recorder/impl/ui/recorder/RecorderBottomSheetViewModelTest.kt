@@ -234,7 +234,8 @@ internal class RecorderBottomSheetViewModelTest {
 
     @Test
     fun `when audio focus loss occurs while idle, emits could not start recording message`() {
-        viewModel = viewModel()
+        every { permissionChecker.hasAllPermissions(any()) } returns false
+        viewModel = viewModel(permissionChecker = permissionChecker)
 
         audioRecorderStateFlow.value = AudioRecorderState.Idle(InterruptionReason.AudioFocusLoss)
 
@@ -259,8 +260,22 @@ internal class RecorderBottomSheetViewModelTest {
     }
 
     @Test
-    fun `when storage full interruption occurs, stops recording and transitions to idle`() {
+    fun `when storage full occurs while recording, emits recording stopped message`() {
         viewModel = viewModel()
+
+        audioRecorderStateFlow.value = AudioRecorderState.Idle(InterruptionReason.StorageFull)
+
+        assertEquals(RecorderState.Idle, viewModel.uiState.value.state)
+        assertEquals(
+            RecorderEffect.ShowToast("Recording stopped: Device storage full"),
+            viewModel.uiState.value.effect,
+        )
+    }
+
+    @Test
+    fun `when storage full occurs while idle, emits could not start recording message`() {
+        every { permissionChecker.hasAllPermissions(any()) } returns false
+        viewModel = viewModel(permissionChecker = permissionChecker)
 
         audioRecorderStateFlow.value = AudioRecorderState.Idle(InterruptionReason.StorageFull)
 
@@ -272,14 +287,14 @@ internal class RecorderBottomSheetViewModelTest {
     }
 
     @Test
-    fun `when unknown error interruption occurs, stops recording and transitions to idle`() {
+    fun `when unknown error occurs while recording, emits recording stopped message`() {
         viewModel = viewModel()
 
         audioRecorderStateFlow.value = AudioRecorderState.Idle(InterruptionReason.UnknownError)
 
         assertEquals(RecorderState.Idle, viewModel.uiState.value.state)
         assertEquals(
-            RecorderEffect.ShowToast("Could not start recording: Unknown error"),
+            RecorderEffect.ShowToast("Recording stopped: Unknown error"),
             viewModel.uiState.value.effect,
         )
     }
