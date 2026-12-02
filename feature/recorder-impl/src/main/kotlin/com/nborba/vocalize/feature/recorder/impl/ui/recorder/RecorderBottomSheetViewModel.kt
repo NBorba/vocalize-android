@@ -105,14 +105,10 @@ internal class RecorderBottomSheetViewModel
             if (getRecorderState() == RecorderState.Idle) {
                 _uiState.update { it.copy(effect = RecorderEffect.Dismiss()) }
             } else {
-                stopRecording()
+                val success = stopRecording()
+                val message = if (success) stringProvider.getString(R.string.recorder_recording_saved) else null
                 _uiState.update {
-                    it.copy(
-                        effect =
-                            RecorderEffect.Dismiss(
-                                stringProvider.getString(R.string.recorder_recording_saved),
-                            ),
-                    )
+                    it.copy(effect = RecorderEffect.Dismiss(message))
                 }
             }
         }
@@ -149,9 +145,7 @@ internal class RecorderBottomSheetViewModel
             }
         }
 
-        private fun stopRecording() {
-            audioRecorder.stop()
-        }
+        private fun stopRecording(): Boolean = audioRecorder.stop()
 
         private fun getInterruptionToastEffect(reason: InterruptionReason): RecorderEffect.ShowToast {
             val message =

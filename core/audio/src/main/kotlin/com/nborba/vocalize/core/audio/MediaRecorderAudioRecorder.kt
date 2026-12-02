@@ -230,7 +230,8 @@ internal class MediaRecorderAudioRecorder
             }
         }
 
-        override fun stop() {
+        override fun stop(): Boolean {
+            var success = false
             // Acquire lock to prevent background sampling from modifying duration/waveform or
             // accessing MediaRecorder while hardware resources are being reset and released.
             synchronized(stateLock) {
@@ -238,21 +239,26 @@ internal class MediaRecorderAudioRecorder
                 unregisterCallStateListener()
                 releaseAudioFocus()
 
-                recorder?.apply {
-                    try {
-                        stop()
-                    } catch (ex: RuntimeException) {
-                        Log.e("MediaRecorderAudioRecorder", "Failed to stop", ex)
-                    } finally {
-                        reset()
-                        release()
-                    }
+                val activeRecorder = recorder
+                if (activeRecorder != null) {
+                    success =
+                        try {
+                            activeRecorder.stop()
+                            true
+                        } catch (ex: RuntimeException) {
+                            Log.e("MediaRecorderAudioRecorder", "Failed to stop", ex)
+                            false
+                        } finally {
+                            activeRecorder.reset()
+                            activeRecorder.release()
+                        }
                 }
                 recorder = null
                 _durationMillis.value = 0L
                 _audioWaveform.value = emptyList()
                 _state.value = AudioRecorderState.Idle()
             }
+            return success
         }
 
         override fun getMaxAmplitude(): Int =

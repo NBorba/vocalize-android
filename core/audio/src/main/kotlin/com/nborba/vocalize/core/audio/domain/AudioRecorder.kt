@@ -33,7 +33,7 @@ interface AudioRecorder : AutoCloseable {
 
     fun resume()
 
-    fun stop()
+    fun stop(): Boolean
 
     fun getMaxAmplitude(): Int
 
