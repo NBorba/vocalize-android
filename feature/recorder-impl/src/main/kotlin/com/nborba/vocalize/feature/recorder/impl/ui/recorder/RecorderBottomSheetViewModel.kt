@@ -37,8 +37,6 @@ internal class RecorderBottomSheetViewModel
         private val _uiState = MutableStateFlow(RecorderUiState())
         val uiState: StateFlow<RecorderUiState> = _uiState.asStateFlow()
 
-        private var currentOutputFile: File? = null
-
         val effects = uiState.map { it.effect }
 
         init {
@@ -135,8 +133,8 @@ internal class RecorderBottomSheetViewModel
 
         private fun startRecording() {
             requireAudioPermission {
+                // TODO: Get output file from a separate use case
                 val outputFile = File(context.cacheDir, getFileName())
-                currentOutputFile = outputFile
                 audioRecorder.start(outputFile)
             }
         }
