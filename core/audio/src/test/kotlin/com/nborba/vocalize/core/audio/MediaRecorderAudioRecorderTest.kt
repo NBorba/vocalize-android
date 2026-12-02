@@ -72,6 +72,7 @@ internal class MediaRecorderAudioRecorderTest {
 
     @AfterEach
     fun tearDown() {
+        recorder.close()
         unmockkStatic(ContextCompat::class)
     }
 
