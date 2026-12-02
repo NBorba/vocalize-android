@@ -29,7 +29,7 @@ interface AudioRecorder : AutoCloseable {
 
     fun start(outputFile: File)
 
-    fun pause()
+    fun pause(interruptionReason: InterruptionReason? = null)
 
     fun resume()
 

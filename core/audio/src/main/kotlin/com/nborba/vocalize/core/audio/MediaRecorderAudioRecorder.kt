@@ -139,21 +139,14 @@ internal class MediaRecorderAudioRecorder
                 return
             }
 
-            val focusGranted =
-                requestAudioFocus {
-                    pause()
-                    _state.value = AudioRecorderState.Paused(InterruptionReason.AudioFocusLoss)
-                }
+            val focusGranted = requestAudioFocus { pause(InterruptionReason.AudioFocusLoss) }
 
             if (!focusGranted) {
                 _state.value = AudioRecorderState.Idle(InterruptionReason.AudioFocusLoss)
                 return
             }
 
-            registerCallStateListener {
-                pause()
-                _state.value = AudioRecorderState.Paused(InterruptionReason.IncomingCall)
-            }
+            registerCallStateListener { pause(InterruptionReason.IncomingCall) }
 
             val maxSizeBytes = (availableBytes - MAX_SIZE_BYTES).coerceAtLeast(MIN_FREE_BYTES)
 
@@ -198,7 +191,7 @@ internal class MediaRecorderAudioRecorder
             }
         }
 
-        override fun pause() {
+        override fun pause(interruptionReason: InterruptionReason?) {
             synchronized(stateLock) {
                 if (_state.value !is AudioRecorderState.Recording) {
                     Log.w("MediaRecorderAudioRecorder", "pause() called when not recording (state=${_state.value})")
@@ -207,7 +200,7 @@ internal class MediaRecorderAudioRecorder
                 val currentRecorder = recorder ?: return
                 try {
                     currentRecorder.pause()
-                    _state.value = AudioRecorderState.Paused()
+                    _state.value = AudioRecorderState.Paused(interruptionReason)
                 } catch (ex: Exception) {
                     Log.e("MediaRecorderAudioRecorder", "Failed to pause recorder", ex)
                 }
