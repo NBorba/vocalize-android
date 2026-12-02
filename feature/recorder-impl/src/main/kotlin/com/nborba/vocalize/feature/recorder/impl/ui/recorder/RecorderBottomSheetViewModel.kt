@@ -177,15 +177,16 @@ internal class RecorderBottomSheetViewModel
                     }
                     RecorderState.Recording -> ""
                 }
-            val message =
+            val reasonResId =
                 when (reason) {
-                    InterruptionReason.AudioFocusLoss -> "Audio focus lost"
-                    InterruptionReason.IncomingCall -> "Incoming call"
-                    InterruptionReason.MicrophoneSilenced -> "Microphone silenced"
-                    InterruptionReason.StorageFull -> "Device storage full"
-                    InterruptionReason.UnknownError -> "Unknown error"
+                    InterruptionReason.AudioFocusLoss -> R.string.recorder_interruption_audio_focus_lost
+                    InterruptionReason.IncomingCall -> R.string.recorder_interruption_incoming_call
+                    InterruptionReason.MicrophoneSilenced -> R.string.recorder_interruption_microphone_silenced
+                    InterruptionReason.StorageFull -> R.string.recorder_interruption_storage_full
+                    InterruptionReason.UnknownError -> R.string.recorder_interruption_unknown_error
                 }
-            return RecorderEffect.ShowToast("$base $message")
+            val detail = stringProvider.getString(reasonResId)
+            return RecorderEffect.ShowToast("$base $detail")
         }
 
         private fun requireAudioPermission(onPermissionGranted: () -> Unit) {

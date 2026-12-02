@@ -9,6 +9,13 @@
     <string name="recorder_state_recording">Recording</string>
     <string name="recorder_state_paused">Paused</string>
 
+    <!-- Interruption Reasons -->
+    <string name="recorder_interruption_audio_focus_lost">Audio focus lost</string>
+    <string name="recorder_interruption_incoming_call">Incoming call</string>
+    <string name="recorder_interruption_microphone_silenced">Microphone silenced</string>
+    <string name="recorder_interruption_storage_full">Device storage full</string>
+    <string name="recorder_interruption_unknown_error">Unknown error</string>
+
     <!-- Button Content Descriptions -->
     <string name="recorder_start_button_content_description">Start recording</string>
     <string name="recorder_pause_button_content_description">Pause recording</string>

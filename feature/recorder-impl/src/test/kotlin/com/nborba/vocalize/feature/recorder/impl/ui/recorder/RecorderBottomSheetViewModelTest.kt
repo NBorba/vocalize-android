@@ -61,6 +61,12 @@ internal class RecorderBottomSheetViewModelTest {
         every { permissionChecker.hasAllPermissions(any()) } returns true
         every { stringProvider.getString(R.string.recorder_recording_saved) } returns "Recording has been saved"
         every { stringProvider.getString(R.string.recorder_recording_save_failed) } returns "Failed to save recording"
+        every { stringProvider.getString(R.string.recorder_interruption_audio_focus_lost) } returns "Audio focus lost"
+        every { stringProvider.getString(R.string.recorder_interruption_incoming_call) } returns "Incoming call"
+        every { stringProvider.getString(R.string.recorder_interruption_microphone_silenced) } returns
+            "Microphone silenced"
+        every { stringProvider.getString(R.string.recorder_interruption_storage_full) } returns "Device storage full"
+        every { stringProvider.getString(R.string.recorder_interruption_unknown_error) } returns "Unknown error"
     }
 
     @Test
