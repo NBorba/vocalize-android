@@ -153,8 +153,15 @@ internal fun RecorderContent(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         if (uiState.state != RecorderState.Idle) {
+            val statusResId =
+                if (uiState.state == RecorderState.Recording) {
+                    R.string.recorder_state_recording
+                } else {
+                    R.string.recorder_state_paused
+                }
+
             PulsingText(
-                text = uiState.state.name,
+                text = stringResource(statusResId),
                 isPulsing = uiState.state == RecorderState.Recording,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

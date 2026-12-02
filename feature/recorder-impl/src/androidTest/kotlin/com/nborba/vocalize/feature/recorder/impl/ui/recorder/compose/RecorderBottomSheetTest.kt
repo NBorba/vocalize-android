@@ -5,8 +5,10 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.test.platform.app.InstrumentationRegistry
 import com.nborba.vocalize.RecorderUiStateFixture
 import com.nborba.vocalize.core.designsystem.theme.VocalizeTheme
+import com.nborba.vocalize.feature.recorder.impl.R
 import com.nborba.vocalize.feature.recorder.impl.ui.recorder.model.RecorderState
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -15,6 +17,8 @@ import org.junit.Test
 class RecorderBottomSheetTest {
     @get:Rule
     val composeTestRule = createComposeRule()
+
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test
     fun verifyRecorderScreenContentIsDisplayed() {
@@ -65,7 +69,7 @@ class RecorderBottomSheetTest {
 
         composeTestRule.onNodeWithTag(RECORDER_MAIN_BUTTON_TEST_TAG).assertIsDisplayed()
         composeTestRule.onNodeWithTag(RECORDER_STOP_BUTTON_TEST_TAG).assertIsDisplayed()
-        composeTestRule.onNodeWithText("Recording").assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.recorder_state_recording)).assertIsDisplayed()
         composeTestRule.onNodeWithText("00:15").assertIsDisplayed()
     }
 
@@ -88,7 +92,7 @@ class RecorderBottomSheetTest {
 
         composeTestRule.onNodeWithTag(RECORDER_MAIN_BUTTON_TEST_TAG).assertIsDisplayed()
         composeTestRule.onNodeWithTag(RECORDER_STOP_BUTTON_TEST_TAG).assertIsDisplayed()
-        composeTestRule.onNodeWithText("Paused").assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.recorder_state_paused)).assertIsDisplayed()
         composeTestRule.onNodeWithText("01:05").assertIsDisplayed()
     }
 

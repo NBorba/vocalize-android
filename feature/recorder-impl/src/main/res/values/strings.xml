@@ -1,9 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Titles & Notifications -->
     <string name="recorder_title">Recorder</string>
     <string name="recorder_recording_saved">Recording has been saved</string>
-    <string name="recorder_stop_button_content_description">Stop recording</string>
+
+    <!-- Recording States -->
+    <string name="recorder_state_recording">Recording</string>
+    <string name="recorder_state_paused">Paused</string>
+
+    <!-- Button Content Descriptions -->
     <string name="recorder_start_button_content_description">Start recording</string>
     <string name="recorder_pause_button_content_description">Pause recording</string>
     <string name="recorder_resume_button_content_description">Resume recording</string>
+    <string name="recorder_stop_button_content_description">Stop recording</string>
 </resources>
