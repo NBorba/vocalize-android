@@ -89,6 +89,9 @@ internal class MediaRecorderAudioRecorder
 
         private var trackingJob: Job? = null
 
+        private var baseTimeMs = 0L
+        private var pauseTimeMs = 0L
+
         private fun createRecorder(): MediaRecorder =
             recorderFactory(context).apply {
                 try {
@@ -103,6 +106,7 @@ internal class MediaRecorderAudioRecorder
             }
 
         private fun requestAudioFocus(onFocusLost: () -> Unit): Boolean {
+            releaseAudioFocus()
             val request = audioFocusRequestBuilder(onFocusLost)
             audioFocusRequest = request
 
@@ -110,7 +114,10 @@ internal class MediaRecorderAudioRecorder
         }
 
         private fun releaseAudioFocus() {
-            audioFocusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+            audioFocusRequest?.let {
+                audioManager.abandonAudioFocusRequest(it)
+                audioFocusRequest = null
+            }
         }
 
         override fun start(outputFile: File) {
@@ -178,9 +185,13 @@ internal class MediaRecorderAudioRecorder
                     prepare()
                     start()
                 }
+
                 _durationMillis.value = 0L
+                baseTimeMs = SystemClock.elapsedRealtime()
+                pauseTimeMs = 0L
                 _audioWaveform.value = emptyList()
                 _state.value = AudioRecorderState.Recording
+
                 startTracking()
             } catch (ex: Exception) {
                 Log.e("MediaRecorderAudioRecorder", "Failed to prepare or start MediaRecorder", ex)
@@ -197,6 +208,9 @@ internal class MediaRecorderAudioRecorder
                 val currentRecorder = recorder ?: return
                 try {
                     currentRecorder.pause()
+                    pauseTimeMs = SystemClock.elapsedRealtime()
+                    _durationMillis.value = pauseTimeMs - baseTimeMs
+                    releaseAudioFocus()
                     _state.value = AudioRecorderState.Paused(interruptionReason)
                 } catch (ex: Exception) {
                     Log.e("MediaRecorderAudioRecorder", "Failed to pause recorder", ex)
@@ -225,6 +239,8 @@ internal class MediaRecorderAudioRecorder
 
                 try {
                     currentRecorder.resume()
+                    val pauseDuration = SystemClock.elapsedRealtime() - pauseTimeMs
+                    baseTimeMs += pauseDuration
                     _state.value = AudioRecorderState.Recording
                 } catch (ex: Exception) {
                     Log.e("MediaRecorderAudioRecorder", "Failed to resume recorder", ex)
@@ -257,6 +273,8 @@ internal class MediaRecorderAudioRecorder
                 }
                 recorder = null
                 _durationMillis.value = 0L
+                baseTimeMs = 0L
+                pauseTimeMs = 0L
                 _audioWaveform.value = emptyList()
                 _state.value = AudioRecorderState.Idle(interruptionReason)
             }
@@ -277,20 +295,18 @@ internal class MediaRecorderAudioRecorder
             trackingJob =
                 CoroutineScope(Dispatchers.Default).launch {
                     val currentJob = coroutineContext[Job]
-                    var lastTime = SystemClock.elapsedRealtime()
                     while (isActive) {
                         delay(SAMPLE_INTERVAL_MS.milliseconds)
-                        val now = SystemClock.elapsedRealtime()
-                        val elapsed = now - lastTime
-                        lastTime = now
 
                         // Synchronize with stop() teardown to ensure amplitude reads and StateFlow updates
                         // do not execute concurrently with MediaRecorder release or post-stop state resets.
                         synchronized(stateLock) {
                             if (_state.value is AudioRecorderState.Recording && trackingJob === currentJob) {
+                                val currentDuration = SystemClock.elapsedRealtime() - baseTimeMs
+
                                 val rawAmplitude = getMaxAmplitude()
                                 val normalized = (rawAmplitude / MAX_AMPLITUDE_RANGE).coerceIn(0f, 1f)
-                                _durationMillis.update { it + elapsed }
+                                _durationMillis.value = currentDuration
                                 _audioWaveform.update { current ->
                                     val updated = current + normalized
                                     if (updated.size > MAX_WAVEFORM_SAMPLES) {

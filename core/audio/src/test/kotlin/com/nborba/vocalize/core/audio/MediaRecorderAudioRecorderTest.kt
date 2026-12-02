@@ -18,6 +18,7 @@ import io.mockk.unmockkStatic
 import io.mockk.verify
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -61,7 +62,7 @@ internal class MediaRecorderAudioRecorderTest {
 
     @Test
     fun `initial state is Idle with zeroed duration and waveform`() {
-        assertIdleState(null, recorder.state.value)
+        assertIdleState(null)
         assertEquals(0L, recorder.durationMillis.value)
         assertTrue(recorder.audioWaveform.value.isEmpty())
     }
@@ -72,8 +73,7 @@ internal class MediaRecorderAudioRecorderTest {
             PackageManager.PERMISSION_DENIED
 
         recorder.start(outputFile)
-
-        assertIdleState(InterruptionReason.UnknownError, recorder.state.value)
+        assertIdleState(InterruptionReason.UnknownError)
     }
 
     @Test
@@ -84,8 +84,7 @@ internal class MediaRecorderAudioRecorderTest {
             AudioManager.AUDIOFOCUS_REQUEST_FAILED
 
         recorder.start(outputFile)
-
-        assertIdleState(InterruptionReason.AudioFocusLoss, recorder.state.value)
+        assertIdleState(InterruptionReason.AudioFocusLoss)
     }
 
     @Test
@@ -95,18 +94,16 @@ internal class MediaRecorderAudioRecorderTest {
         every { parentFile.freeSpace } returns 1_000_000L
 
         recorder.start(outputFile)
-
-        assertIdleState(InterruptionReason.StorageFull, recorder.state.value)
+        assertIdleState(InterruptionReason.StorageFull)
         verify(exactly = 0) { audioManager.requestAudioFocus(any<AudioFocusRequest>()) }
     }
 
     @Test
     fun `when permissions and focus are granted, start begins recording and sets max file size`() {
         grantPermissionsAndFocus()
-
         recorder.start(outputFile)
 
-        assertEquals(AudioRecorderState.Recording, recorder.state.value)
+        assertRecordingState()
         verify { mockMediaRecorder.setMaxFileSize(MAX_SIZE_BYTES) }
     }
 
@@ -123,35 +120,29 @@ internal class MediaRecorderAudioRecorderTest {
     @Test
     fun `when max filesize info limit is reached during recording, stops recording and transitions to StorageFull`() {
         grantPermissionsAndFocus()
-
         val infoListenerSlot = slot<MediaRecorder.OnInfoListener>()
         every { mockMediaRecorder.setOnInfoListener(capture(infoListenerSlot)) } returns Unit
 
         recorder.start(outputFile)
-        assertEquals(AudioRecorderState.Recording, recorder.state.value)
 
         infoListenerSlot.captured.onInfo(
             mockMediaRecorder,
             MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED,
             0,
         )
-
-        assertIdleState(InterruptionReason.StorageFull, recorder.state.value)
+        assertIdleState(InterruptionReason.StorageFull)
     }
 
     @Test
     fun `when hardware error occurs during recording, stops recording and transitions to UnknownError`() {
         grantPermissionsAndFocus()
-
         val errorListenerSlot = slot<MediaRecorder.OnErrorListener>()
         every { mockMediaRecorder.setOnErrorListener(capture(errorListenerSlot)) } returns Unit
 
         recorder.start(outputFile)
-        assertEquals(AudioRecorderState.Recording, recorder.state.value)
-
         errorListenerSlot.captured.onError(mockMediaRecorder, 1, 0)
 
-        assertIdleState(InterruptionReason.UnknownError, recorder.state.value)
+        assertIdleState(InterruptionReason.UnknownError)
     }
 
     @Test
@@ -161,86 +152,145 @@ internal class MediaRecorderAudioRecorderTest {
 
         recorder.start(outputFile)
 
-        assertIdleState(InterruptionReason.UnknownError, recorder.state.value)
+        assertIdleState(InterruptionReason.UnknownError)
         verify { mockMediaRecorder.release() }
     }
 
     @Test
     fun `when idle, pause and resume maintain Idle state`() {
         recorder.pause()
-        assertIdleState(null, recorder.state.value)
+        assertIdleState(null)
 
         recorder.resume()
-        assertIdleState(null, recorder.state.value)
+        assertIdleState(null)
     }
 
     @Test
     fun `pause and resume transition state correctly during active recording session`() {
         grantPermissionsAndFocus()
-
         recorder.start(outputFile)
-        assertEquals(AudioRecorderState.Recording, recorder.state.value)
 
         // Recording -> Paused
         recorder.pause()
-        assertPausedState(null, recorder.state.value)
+        assertPausedState(null)
 
         // Redundant pause while Paused is ignored
         recorder.pause()
-        assertPausedState(null, recorder.state.value)
+        assertPausedState(null)
 
         // Paused -> Recording
         recorder.resume()
-        assertEquals(AudioRecorderState.Recording, recorder.state.value)
+        assertRecordingState()
 
         // Redundant resume while Recording is ignored
         recorder.resume()
-        assertEquals(AudioRecorderState.Recording, recorder.state.value)
+        assertRecordingState()
+    }
+
+    @Test
+    fun `duration is correctly calculated around pause and resume without drift`() {
+        mockkStatic(android.os.SystemClock::class)
+        grantPermissionsAndFocus()
+
+        var simulatedTime = 1000L
+        every { android.os.SystemClock.elapsedRealtime() } answers { simulatedTime }
+
+        // Start recording at t=1000
+        recorder.start(outputFile)
+
+        // Advance 500ms and pause at t=1500
+        simulatedTime = 1500L
+        recorder.pause()
+
+        // Duration should synchronously be exactly 500ms (1500 - 1000)
+        assertEquals(500L, recorder.durationMillis.value)
+
+        // Remain paused for 1000ms. Resume at t=2500
+        simulatedTime = 2500L
+        recorder.resume()
+
+        // Advance another 200ms and pause again at t=2700
+        simulatedTime = 2700L
+        recorder.pause()
+
+        // Total duration should be 500ms (first segment) + 200ms (second segment) = 700ms
+        assertEquals(700L, recorder.durationMillis.value)
+
+        unmockkStatic(android.os.SystemClock::class)
     }
 
     @Test
     fun `when audio focus request is denied on resume, resume leaves state as Paused with AudioFocusLoss`() {
         grantPermissionsAndFocus()
-
         recorder.start(outputFile)
         recorder.pause()
-        assertPausedState(null, recorder.state.value)
 
         every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns
             AudioManager.AUDIOFOCUS_REQUEST_FAILED
 
         recorder.resume()
-
-        assertPausedState(InterruptionReason.AudioFocusLoss, recorder.state.value)
+        assertPausedState(InterruptionReason.AudioFocusLoss)
     }
 
     @Test
     fun `when start is called while active, stops previous session before starting new recording`() {
         grantPermissionsAndFocus()
-
         recorder.start(outputFile)
-        assertEquals(AudioRecorderState.Recording, recorder.state.value)
 
-        val secondOutputFile: File = mockk(relaxed = true)
-        val secondParentFile: File = mockk(relaxed = true)
-        every { secondOutputFile.parentFile } returns secondParentFile
-        every { secondParentFile.freeSpace } returns DEFAULT_FREE_SPACE_BYTES
+        // Starting again seamlessly replaces the active session
+        recorder.start(outputFile)
 
-        recorder.start(secondOutputFile)
-        assertEquals(AudioRecorderState.Recording, recorder.state.value)
+        assertRecordingState()
         verify(atLeast = 1) { mockMediaRecorder.reset() }
     }
 
     @Test
-    fun `stop and close reset recorder state, duration, and waveform`() {
-        recorder.stop()
+    fun `stop and close reset recorder state, duration, release resources and abandon focus`() {
+        grantPermissionsAndFocus()
+        recorder.start(outputFile)
 
-        assertIdleState(null, recorder.state.value)
+        val stopped = recorder.stop()
+
+        assertTrue(stopped)
+        assertIdleState(null)
         assertEquals(0L, recorder.durationMillis.value)
         assertTrue(recorder.audioWaveform.value.isEmpty())
 
+        verify { mockMediaRecorder.stop() }
+        verify { mockMediaRecorder.reset() }
+        verify { mockMediaRecorder.release() }
+        verify { audioManager.abandonAudioFocusRequest(any()) }
+
         recorder.close()
-        assertIdleState(null, recorder.state.value)
+        assertIdleState(null)
+    }
+
+    @Test
+    fun `when recorder throws RuntimeException on stop, catches it, resets and returns false`() {
+        grantPermissionsAndFocus()
+        recorder.start(outputFile)
+        every { mockMediaRecorder.stop() } throws RuntimeException("Native stop failed")
+
+        val stopped = recorder.stop()
+
+        assertFalse(stopped)
+        assertIdleState(null)
+        verify { mockMediaRecorder.reset() }
+        verify { mockMediaRecorder.release() }
+    }
+
+    @Test
+    fun `getMaxAmplitude returns recorder amplitude when recording and 0 when idle`() {
+        assertEquals(0, recorder.getMaxAmplitude())
+
+        grantPermissionsAndFocus()
+        every { mockMediaRecorder.maxAmplitude } returns 15000
+
+        recorder.start(outputFile)
+        assertEquals(15000, recorder.getMaxAmplitude())
+
+        recorder.stop()
+        assertEquals(0, recorder.getMaxAmplitude())
     }
 
     private fun grantPermissionsAndFocus() {
@@ -250,20 +300,20 @@ internal class MediaRecorderAudioRecorderTest {
             AudioManager.AUDIOFOCUS_REQUEST_GRANTED
     }
 
-    private fun assertIdleState(
-        expectedReason: InterruptionReason?,
-        actual: AudioRecorderState,
-    ) {
-        assertTrue(actual is AudioRecorderState.Idle)
-        assertEquals(expectedReason, (actual as AudioRecorderState.Idle).reason)
+    private fun assertRecordingState() {
+        assertEquals(AudioRecorderState.Recording, recorder.state.value)
     }
 
-    private fun assertPausedState(
-        expectedReason: InterruptionReason?,
-        actual: AudioRecorderState,
-    ) {
-        assertTrue(actual is AudioRecorderState.Paused)
-        assertEquals(expectedReason, (actual as AudioRecorderState.Paused).reason)
+    private fun assertIdleState(expectedReason: InterruptionReason?) {
+        val state = recorder.state.value
+        assertTrue(state is AudioRecorderState.Idle)
+        assertEquals(expectedReason, (state as AudioRecorderState.Idle).reason)
+    }
+
+    private fun assertPausedState(expectedReason: InterruptionReason?) {
+        val state = recorder.state.value
+        assertTrue(state is AudioRecorderState.Paused)
+        assertEquals(expectedReason, (state as AudioRecorderState.Paused).reason)
     }
 
     private companion object {
