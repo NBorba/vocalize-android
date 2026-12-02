@@ -86,9 +86,15 @@ internal class MediaRecorderAudioRecorder
 
         private fun createRecorder(): MediaRecorder =
             recorderFactory(context).apply {
-                setAudioSource(MediaRecorder.AudioSource.MIC)
-                setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-                setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                try {
+                    setAudioSource(MediaRecorder.AudioSource.MIC)
+                    setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                    setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                } catch (ex: Exception) {
+                    reset()
+                    release()
+                    throw ex
+                }
             }
 
         private fun requestAudioFocus(onFocusLost: () -> Unit): Boolean {
@@ -139,34 +145,35 @@ internal class MediaRecorderAudioRecorder
             val maxSizeBytes = (availableBytes - MAX_SIZE_BYTES).coerceAtLeast(MIN_FREE_BYTES)
 
             try {
-                val recorderInstance =
-                    createRecorder().apply {
-                        setOutputFile(outputFile.absolutePath)
-
-                        try {
-                            setMaxFileSize(maxSizeBytes)
-                        } catch (ex: Exception) {
-                            Log.e("MediaRecorderAudioRecorder", "Failed to set max file size", ex)
-                        }
-
-                        // Triggered when storage max size limit is reached
-                        setOnInfoListener { _, what, _ ->
-                            if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED) {
-                                stop()
-                                _state.value = AudioRecorderState.Idle(InterruptionReason.StorageFull)
-                            }
-                        }
-
-                        // Triggered on hardware/encoder native errors
-                        setOnErrorListener { _, _, _ ->
-                            stop()
-                            _state.value = AudioRecorderState.Idle(InterruptionReason.UnknownError)
-                        }
-
-                        prepare()
-                        start()
-                    }
+                val recorderInstance = createRecorder()
                 recorder = recorderInstance
+
+                recorderInstance.apply {
+                    setOutputFile(outputFile.absolutePath)
+
+                    try {
+                        setMaxFileSize(maxSizeBytes)
+                    } catch (ex: Exception) {
+                        Log.e("MediaRecorderAudioRecorder", "Failed to set max file size", ex)
+                    }
+
+                    // Triggered when storage max size limit is reached
+                    setOnInfoListener { _, what, _ ->
+                        if (what == MediaRecorder.MEDIA_RECORDER_INFO_MAX_FILESIZE_REACHED) {
+                            stop()
+                            _state.value = AudioRecorderState.Idle(InterruptionReason.StorageFull)
+                        }
+                    }
+
+                    // Triggered on hardware/encoder native errors
+                    setOnErrorListener { _, _, _ ->
+                        stop()
+                        _state.value = AudioRecorderState.Idle(InterruptionReason.UnknownError)
+                    }
+
+                    prepare()
+                    start()
+                }
                 _durationMillis.value = 0L
                 _audioWaveform.value = emptyList()
                 _state.value = AudioRecorderState.Recording

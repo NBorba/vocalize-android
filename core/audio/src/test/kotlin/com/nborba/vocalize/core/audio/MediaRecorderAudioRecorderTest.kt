@@ -197,6 +197,23 @@ internal class MediaRecorderAudioRecorderTest {
     }
 
     @Test
+    fun `when prepare throws exception during start, releases recorder resources and sets state to UnknownError`() {
+        every { ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) } returns
+            PackageManager.PERMISSION_GRANTED
+        every { audioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns
+            AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        every { mockMediaRecorder.prepare() } throws java.io.IOException("Native prepare failed")
+
+        recorder.start(outputFile)
+
+        assertEquals(
+            AudioRecorderState.Idle(InterruptionReason.UnknownError),
+            recorder.state.value,
+        )
+        verify { mockMediaRecorder.release() }
+    }
+
+    @Test
     fun `pause updates state to Paused`() {
         recorder.pause()
 
