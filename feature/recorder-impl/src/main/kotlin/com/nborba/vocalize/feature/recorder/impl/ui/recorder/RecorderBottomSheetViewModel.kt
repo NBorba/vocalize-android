@@ -113,7 +113,13 @@ internal class RecorderBottomSheetViewModel
                 _uiState.update { it.copy(effect = RecorderEffect.Dismiss()) }
             } else {
                 val success = stopRecording()
-                val message = if (success) stringProvider.getString(R.string.recorder_recording_saved) else null
+                val messageResId =
+                    if (success) {
+                        R.string.recorder_recording_saved
+                    } else {
+                        R.string.recorder_recording_save_failed
+                    }
+                val message = stringProvider.getString(messageResId)
                 _uiState.update {
                     it.copy(effect = RecorderEffect.Dismiss(message))
                 }

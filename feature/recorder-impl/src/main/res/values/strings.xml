@@ -3,6 +3,7 @@
     <!-- Titles & Notifications -->
     <string name="recorder_title">Recorder</string>
     <string name="recorder_recording_saved">Recording has been saved</string>
+    <string name="recorder_recording_save_failed">Failed to save recording</string>
 
     <!-- Recording States -->
     <string name="recorder_state_recording">Recording</string>

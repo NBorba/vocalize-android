@@ -60,6 +60,7 @@ internal class RecorderBottomSheetViewModelTest {
         every { context.cacheDir } returns File("/tmp")
         every { permissionChecker.hasAllPermissions(any()) } returns true
         every { stringProvider.getString(R.string.recorder_recording_saved) } returns "Recording has been saved"
+        every { stringProvider.getString(R.string.recorder_recording_save_failed) } returns "Failed to save recording"
     }
 
     @Test
@@ -135,7 +136,7 @@ internal class RecorderBottomSheetViewModelTest {
     }
 
     @Test
-    fun `when onDismissRequest while recording and stop fails, emits Dismiss without saved message`() {
+    fun `when onDismissRequest while recording and stop fails, emits Dismiss with save failed message`() {
         every { audioRecorder.stop() } answers {
             audioRecorderStateFlow.value = AudioRecorderState.Idle()
             false
@@ -148,7 +149,7 @@ internal class RecorderBottomSheetViewModelTest {
 
         assertEquals(RecorderState.Idle, viewModel.uiState.value.state)
         assertEquals(
-            RecorderEffect.Dismiss(null),
+            RecorderEffect.Dismiss("Failed to save recording"),
             viewModel.uiState.value.effect,
         )
     }
