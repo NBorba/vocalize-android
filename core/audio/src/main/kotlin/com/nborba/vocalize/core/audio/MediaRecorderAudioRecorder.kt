@@ -112,15 +112,15 @@ internal class MediaRecorderAudioRecorder
                 return
             }
 
-            val focusGranted = requestAudioFocus { pause(InterruptionReason.AudioFocusLoss) }
-            if (!focusGranted) {
-                _state.value = AudioRecorderState.Idle(InterruptionReason.AudioFocusLoss)
-                return
-            }
-
             if (isCallActive) {
                 Log.w(TAG, "start() failed: Active phone call")
                 _state.value = AudioRecorderState.Idle(InterruptionReason.IncomingCall)
+                return
+            }
+
+            val focusGranted = requestAudioFocus { pause(InterruptionReason.AudioFocusLoss) }
+            if (!focusGranted) {
+                _state.value = AudioRecorderState.Idle(InterruptionReason.AudioFocusLoss)
                 return
             }
 

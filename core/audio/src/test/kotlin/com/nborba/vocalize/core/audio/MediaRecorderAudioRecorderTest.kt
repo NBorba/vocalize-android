@@ -87,6 +87,28 @@ internal class MediaRecorderAudioRecorderTest {
         assertIdleState(InterruptionReason.AudioFocusLoss)
     }
 
+    @Suppress("DEPRECATION")
+    @Test
+    fun `when incoming call is active on start, sets state to Idle with IncomingCall`() {
+        every { ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) } returns
+            PackageManager.PERMISSION_GRANTED
+        every { ContextCompat.checkSelfPermission(context, Manifest.permission.READ_PHONE_STATE) } returns
+            PackageManager.PERMISSION_GRANTED
+
+        val mockTelecomManager: android.telecom.TelecomManager = mockk(relaxed = true)
+        every { context.getSystemService(Context.TELECOM_SERVICE) } returns mockTelecomManager
+        every { mockTelecomManager.isInCall } returns true
+
+        val mockTelephonyManager: android.telephony.TelephonyManager = mockk(relaxed = true)
+        every { context.getSystemService(Context.TELEPHONY_SERVICE) } returns mockTelephonyManager
+        every { mockTelephonyManager.callState } returns android.telephony.TelephonyManager.CALL_STATE_OFFHOOK
+
+        recorder.start(outputFile)
+
+        assertIdleState(InterruptionReason.IncomingCall)
+        verify(exactly = 0) { audioManager.requestAudioFocus(any()) }
+    }
+
     @Test
     fun `when storage free space is below minimum, start sets state to Idle with StorageFull`() {
         every { ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) } returns
